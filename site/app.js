@@ -84,7 +84,9 @@ async function request(action, body = {}) {
   }
   if (!Number.isInteger(data.completed) || data.completed < 0 || data.completed > total ||
       !/^[a-zA-Z0-9_]{3,24}$/.test(data.name) || (['register', 'login'].includes(action) && !data.token) ||
-      (action === 'coach' && (typeof data.answer !== 'string' || !data.answer.trim()))) {
+      (action === 'coach' && (typeof data.answer !== 'string' || !data.answer.trim())) ||
+      (['workflows', 'saveWorkflow', 'removeWorkflow'].includes(action) && !Array.isArray(data.workflows)) ||
+      (action === 'runWorkflow' && !['work','exceptions','question'].every(k => typeof data.output?.[k] === 'string'))) {
     throw new Error('Could not confirm your progress. Please try again.');
   }
   return data;
@@ -134,9 +136,7 @@ function popup(title, content) {
 
 function caseCheck(lesson) {
   const checks = {
-    1: `${rupees(runTotal)} total − ${rupees(invoices[0].amount)} held once = ${rupees(runTotal - invoices[0].amount)} for review.`,
-    5: `A: 20 × ₹1,800 + ₹2,000 = ${rupees(20 * 1800 + 2000)}. B: 20 × ₹1,850 = ${rupees(20 * 1850)}. Only A delivers within a week.`,
-    12: `On time: ₹40,000 + ₹25,000 − ₹60,000 = ${rupees(40000 + 25000 - 60000)} left. Late: ₹60,000 due − ₹40,000 available = ${rupees(60000 - 40000)} short.`
+    5: `A: 20 × ₹1,800 + ₹2,000 = ${rupees(20 * 1800 + 2000)}. B: 20 × ₹1,850 = ${rupees(20 * 1850)}. Only A delivers within a week.`
   };
   return checks[lesson] ? `<details class="case-check" ${learner.completed > (lesson - 1) * stepsPerLesson ? 'open' : ''}>
     <summary>${icon('calc')} Check the original case</summary><p>${checks[lesson]}</p>
@@ -148,7 +148,7 @@ function openCoach(lesson, draft) {
     coachSession = { lesson, input: draft || '' };
   }
   const session = coachSession;
-  const example = lesson === 1 ? 'What evidence should I ask the supplier for?' : 'How could I make this request clearer?';
+  const example = lesson === 1 ? 'How can I fit errands and a walk into an hour?' : 'What would you like help with today?';
   popup('AI coach', `
     <p class="coach-topic">${icon('star')} Live · GPT-5.5 · Azure OpenAI</p>
     <p class="coach-context">${lessons[lesson - 1].name}</p>
@@ -239,21 +239,23 @@ function help() {
     <p>Tap <b>AI coach</b> for a hint or ask a question in your own words. Try <b>Improve my prompt</b> to get feedback. A follow-up uses the last question and reply, not your full history.</p>
     <p>ChatGPT and Google Alerts use their own accounts. Live web research and scheduling happen there, not in the coach.</p>
     <p>Tap <b>Copy message</b>, open the named tool, touch and hold its message box, then tap <b>Paste</b>. Return here with your browser tabs or recent apps.</p>
-    <p>Use fictional examples. Only questions you submit to the coach and the last exchange go to Azure OpenAI with the lesson topic. Your progress is separate from your practice text.</p>`);
+    <p>For things you do often, open <b>My shortcuts</b> from Lessons. Save the instructions once, then give AI a fresh list each time. You decide when it should ask for your input.</p>
+    <p>Use non-private examples. AI requests go to Azure OpenAI. The course saves your progress separately from practice text.</p>`);
 }
 
 $('#privacy').onclick = () => popup('Your privacy', `
   <p>Choose a nickname, not an email, PAN or client name. The course stores your username, a salted password hash, sign-in records and completed step count in Azure in India.</p>
-  <p>Saving progress sends the step number, not your working notes. If you ask the AI coach, the server forwards your question, lesson context and last exchange to Azure OpenAI. Global processing may occur outside India. The course does not store conversations in the progress database.</p>
+  <p>Saving progress sends the step number. Save shortcut stores its title, instructions, review rules and preferred timing in your account, not the examples or replies.</p>
+  <p>AI requests, including plans, shortcut runs and coach questions, are processed by Azure OpenAI. Follow-ups include the previous exchange. Global processing may occur outside India. The course does not store these conversations in the progress database.</p>
   <p>Only use made-up examples. A reply may be wrong. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
   <p>GitHub Pages and Azure may process connection information. Your phone’s voice features and external sites such as ChatGPT have their own privacy settings. Never practise with confidential information.</p>`);
 
 $('#sources').onclick = () => popup('Course notes & sources', `
-  <p>Reviewed 24 December 2026. These are fictional business examples, not tax advice. Product screens and rules can change.</p>
-  <h3>Using AI at work</h3>
-  <p>Start with a task from your prompt book. Tell the assistant who will read the result and how you want it laid out. Follow up with “Make it shorter” or “Show me the figures behind that total”.</p>
-  <p>Use made-up details for practice. Check dates and amounts against the original records before sending a message.</p>
-  <p>${link('https://taxinformation.cbic.gov.in/', 'CBIC: official GST notifications')}</p>
+  <p>Reviewed 24 December 2026. Product screens and features can change.</p>
+  <h3>Using AI day to day</h3>
+  <p>Give it a job and a few details. Ask for a list, a message or a plan. Try “Make it shorter” or “What would you need to know first?” Check important facts before acting.</p>
+  <p>${link('https://www.incredibleindia.gov.in/en', 'Incredible India: find destinations')}</p>
+  <p>${link('https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq', 'OpenAI: use photos in a chat')}</p>
   <h3>Using chat and voice</h3>
   <p>${link('https://chatgpt.com/download/', 'Official ChatGPT apps')}</p>
   <p>${link('https://help.openai.com/en/articles/12677804-what-is-chatgpt-faq', 'OpenAI: starting a chat')}</p>
@@ -300,9 +302,9 @@ function auth(create, message = '') {
   page(`<div class="welcome wrap">
     <section class="intro">
       <div class="headline">
-        <p class="eyebrow">Your first case · 4 minutes</p>
-        <h1>Would you<br><em>pay ₹56,000?</em></h1>
-        <p class="lead">AI says all four bills are ready to pay. Your client wants a second opinion. Can you spot what it missed?</p>
+        <p class="eyebrow">12 short lessons · At your pace</p>
+        <h1>AI for<br><em>every day.</em></h1>
+        <p class="lead">What could you get done in the next hour? Start with your own list. Then try messages, photos, shopping, travel and work.</p>
       </div>${art}
     </section>
     <section class="paper signup" aria-labelledby="entry">
@@ -369,14 +371,15 @@ function home() {
   const count = learner.completed;
   const n = Math.floor(count / stepsPerLesson);
   const finished = count === total;
-  const headline = finished ? 'Course complete!' : lessons[n].name;
-  const cta = finished ? 'Open my prompt book' : count ? 'Continue learning' : 'Review the four bills';
+  const headline = finished ? 'What can AI help with today?' : lessons[n].name;
+  const cta = finished ? 'Open my shortcuts' : count ? 'Continue learning' : 'Plan my next hour';
   page(`<section class="dashboard wrap">
     <div class="hero">
       <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % 4 + 1} of 4`}</p>
         <h1>${headline}</h1>
-        <p>${finished ? 'Choose a business task from your prompt book or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'The AI assistant says every bill is ready to pay. Your client wants a second opinion.'}</p>
+        <p>${finished ? 'Use a saved routine, ask a new question or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'Choose two things on your list and let AI suggest a plan.'}</p>
         <button class="primary" id="resume">${cta} ${icon('right')}</button>
+        ${finished ? '' : `<button id="shortcuts">${icon('clock')} My shortcuts</button>`}
       </div>${art}
     </div>
     <div class="row progress-title"><h2>Your progress</h2><strong>${n} of 12 lessons</strong></div>
@@ -392,7 +395,8 @@ function home() {
           ${icon(j < n ? 'tick' : j === n ? 'next' : 'lock')}</button>`;
       }).join('')}</div></section>`).join('')}</div>
   </section>`);
-  $('#resume').onclick = finished ? guide : () => openStep(learner.completed);
+  $('#resume').onclick = finished ? () => shortcuts() : () => openStep(learner.completed);
+  if ($('#shortcuts')) $('#shortcuts').onclick = () => shortcuts();
   $('#coach').onclick = () => openCoach(Math.min(n + 1, lessons.length));
   $('#guide').onclick = guide;
   document.querySelectorAll('[data-lesson]').forEach(btn => {
@@ -429,7 +433,7 @@ function recipe([label, text]) {
 }
 
 function guide() {
-  popup('Your business prompt book', `<p>Tap a task, edit the wording for your own business, then copy it into your AI chat. Leave out client identifiers.</p>
+  popup('Your everyday prompt book', `<p>Tap a task, change the details to suit you and copy it into your AI chat. Leave out private information.</p>
     ${recipes.map(recipe).join('')}
     <p>${link(chat[1], 'Open ChatGPT')}</p>
     <p>${link(alerts[1], 'Open Google Alerts')}</p>
@@ -450,17 +454,16 @@ function toolHelp(mode) {
 }
 
 const observations = {
-  install: ['Which question would you ask first?', 'A few words from your agenda'],
+  install: ['What line would you use?', 'A few words from the invitation'],
   idea: ['What idea will you test?', 'A few words from the answer'],
   trial: ['What would you do on Monday?', 'Name one first action'],
   compare: ['How much does A cost with delivery?', 'Enter the total in rupees'],
   opening: ['Your preferred opening line', 'Use fictional details'],
-  guess: ['What did the assistant actually say?', 'Weekday or Not stated'],
-  research: ['What did you find?', 'Headline or “No verified update”'],
-  source: ['Public notice title or link', 'Paste or type what you opened'],
-  briefAction: ['What should a client do next?', 'One action or “Not stated”'],
-  scenario: ['Friday shortfall if the receipt is late', 'Enter the amount in rupees'],
-  owner: ['What is the first call you would make?', 'Who and why?'],
+  photo: ['One detail you checked', 'For example, the time or place'],
+  notice: ['What did the assistant say?', 'A date or “Not stated”'],
+  research: ['What did you find?', 'Opening hours or “Not confirmed”'],
+  source: ['Visitor page title or link', 'Paste or type what you opened'],
+  briefAction: ['Which stop would you keep?', 'A place or break in the plan'],
   schedule: ['Name shown in the saved task', 'Read it from the task list'],
   manage: ['When does it run next?', 'Day and time window'],
   manual: ['Topic shown under My Alerts', 'Your saved alert topic'],
@@ -469,12 +472,9 @@ const observations = {
 
 const coaching = {
   compare: ['What should AI compare?', 'Ask for the total cost and who can deliver in time.'],
-  actions: ['How should the team see the work?', 'Ask for a list with a person and a due date for each task.'],
-  research: ['Which GST topic interests you?', 'For example, e-invoicing or input tax credit.', 'Focus on: '],
+  research: ['Where and when?', 'For example, the Red Fort in Delhi next Saturday.', 'I would like to visit: '],
   excel: ['What rule should the formula use?', 'Ask it to show “Call” only after 30 days and only for a positive balance.'],
-  preview: ['What do you want in your weekly briefing?', 'For example, credit for small manufacturers.', 'Give priority to: '],
-  scenario: ['What should AI work out?', 'Ask about the Friday balance if the receipt moves to next Monday.'],
-  owner: ['What should the owner get?', 'Ask for a short action plan with two calls to make.']
+  preview: ['What do you want in your weekly update?', 'Try cricket, local events, travel offers or GST news.', 'Give priority to: ']
 };
 
 function manualBrief(mode) {
@@ -489,26 +489,15 @@ function manualBrief(mode) {
 }
 
 function exercise(s, lessonNumber) {
-  if (s.kind === 'ledger' || s.kind === 'matching') {
-    const review = s.kind === 'ledger';
-    return `<div class="caseboard">
-      ${review ? '<div class="case-top">Practice payment run <small>Nothing will be paid</small></div>' :
-        `<div class="case-top">Practice rule <small>Tap to add or remove a field</small></div>
-         <div class="rule-fields"><button data-field="supplier" aria-pressed="false">Supplier</button><button data-field="ref" aria-pressed="true">Invoice no.</button></div>`}
-      ${invoices.map((b, i) => {
-        const line = `<span>${b.supplier}<small>Invoice ${b.ref}</small></span><strong>${rupees(b.amount)}</strong>`;
-        return review ? `<button class="bill" data-bill="${i}" aria-pressed="false">${line}<span class="hold">Hold</span></button>` :
-          `<div class="bill" data-bill="${i}">${line}<span class="hold"></span></div>`;
-      }).join('')}
-      <div id="case-total" aria-live="polite"></div></div>
-      <button id="check" class="primary wide">${review ? 'Check my payment run' : 'Check my rule'}</button>`;
-  }
+  if (lessonNumber === 1) return dailyActivity(s.kind);
+  if (s.kind === 'routine') return '<div id="routine"></div>';
   if (s.kind === 'live') {
     const [tool, url] = s.tool;
     const observation = observations[s.help];
     const coach = coaching[s.help];
-    const inCourse = [3, 4, 5, 6, 7, 10, 12].includes(lessonNumber);
+    const inCourse = [3, 4, 5, 6, 7, 10].includes(lessonNumber) && s.help !== 'photo';
     return `<div class="tag">${icon('open')} ${inCourse ? 'Real task · AI coach or ChatGPT' : `Real task · ${tool}`}</div>
+      ${s.help === 'photo' ? `<div class="sample notice"><p>${noticeText}</p>${copyButton('Copy notice text')}</div>` : ''}
       ${coach ? `<label for="instruction">${coach[0]}</label><small>${coach[1]}</small>
         <textarea id="instruction" rows="2" maxlength="350" placeholder="Type or dictate your instruction"></textarea>` : ''}
       ${s.prompt ? `<div class="sample"><label for="live-text">${s.tool === alerts ? 'Topic to follow' : 'Your message · Edit as you like'}</label>
@@ -557,7 +546,7 @@ function exercise(s, lessonNumber) {
 
 function listen() {
   if (reading) return stopReading();
-  const text = [...main.querySelectorAll('h1,.question p,.question label,.bill,.rule-fields button,#case-total,.phrases button,.sample strong,#live-text,li,#feedback p')];
+  const text = [...main.querySelectorAll('h1,.question p,.question label,.day-tasks button,.phrases button,.sample strong,#live-text,li,#feedback p')];
   const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.value || node.innerText))].join('. '));
   reading = speech;
   speech.lang = 'en-IN';
@@ -603,7 +592,7 @@ function openStep(index) {
   $('#back').onclick = home;
   $('#coach').onclick = () => openCoach(lessonNumber);
   if ($('#improve')) $('#improve').onclick = () => openCoach(lessonNumber,
-    `Help me improve this business prompt. Give one specific suggestion, then show a better version without adding facts:\n${$('#built').textContent}`);
+    `Help me improve this prompt. Give one specific suggestion, then show a better version without adding facts:\n${$('#built').textContent}`);
   if ($('#run-here')) $('#run-here').onclick = () => openCoach(lessonNumber, $('#live-text').value.trim());
   if ($('#listen')) $('#listen').onclick = listen;
   if ($('#previous')) $('#previous').onclick = () => openStep(index - 1);
@@ -621,16 +610,8 @@ function openStep(index) {
     stopReading();
     $('#exercise').querySelectorAll('button:not(.copy, #improve, #run-here),input').forEach(el => { el.disabled = true; });
     $('#exercise').querySelectorAll('textarea').forEach(el => { el.readOnly = true; });
-    $('#feedback').innerHTML = `<div class="good"><strong>${icon('tick')} ${s.kind === 'repair' || s.kind === 'trim' || s.kind === 'ledger' ? 'What the AI missed' : 'Step complete'}</strong><p></p></div>`;
+    $('#feedback').innerHTML = `<div class="good"><strong>${icon('tick')} Step complete</strong><p></p></div>`;
     $('#feedback .good p').textContent = feedback;
-    if (index === 0 || index === 3) {
-      const ask = document.createElement('button');
-      ask.className = 'secondary wide coach-invite';
-      ask.innerHTML = `${icon('star')} ${index === 0 ? 'Discuss this case with AI' : 'Get feedback on my draft'}`;
-      ask.onclick = () => openCoach(lessonNumber, index === 0 ? undefined :
-        `Review this supplier message. Does it make any assumptions? Suggest one change and a revised draft:\n${$('#result').textContent}`);
-      $('#feedback .good').append(ask);
-    }
     await save();
   }
   async function save() {
@@ -638,7 +619,8 @@ function openStep(index) {
     if (!review && learner.completed <= index) {
       const currentUser = learner;
       status.textContent = 'Saving your step…';
-      reveal(status);
+      if ($('#plan-result') && !$('#plan-result').hidden) $('#plan-result').scrollIntoView({ block: 'start' });
+      else reveal(status);
       try {
         const updated = await request('progress', { step: index + 1 });
         if (currentUser !== learner) return;
@@ -659,63 +641,17 @@ function openStep(index) {
     status.innerHTML = `${icon('tick')} ${review ? 'Already saved' : 'Saved'} · ${learner.completed} of ${total} steps`;
     $('#next').innerHTML = `<button class="primary wide">${pos < 3 ? 'Next step' : 'Finish lesson'} ${icon('right')}</button>`;
     $('#next button').onclick = () => pos < 3 ? openStep(index + 1) : milestone(index, review);
-    reveal($('#next'));
+    if (!$('#plan-result')) reveal($('#next'));
+    else if (review) $('#plan-result').scrollIntoView({ block: 'start' });
   }
   wireCopy(main);
-  if (s.kind === 'ledger') {
-    const bills = [...main.querySelectorAll('.bill')];
-    const held = () => bills.filter(b => b.getAttribute('aria-pressed') === 'true');
-    const update = () => {
-      const amount = held().reduce((sum, b) => sum + invoices[b.dataset.bill].amount, 0);
-      $('#case-total').innerHTML = `<span>On hold <b>${rupees(amount)}</b></span><span>Remaining <b>${rupees(runTotal - amount)}</b></span>`;
-      $('#feedback').replaceChildren();
-    };
-    bills.forEach(b => {
-      b.onclick = () => {
-        const hold = b.getAttribute('aria-pressed') === 'false';
-        b.setAttribute('aria-pressed', String(hold));
-        b.querySelector('.hold').textContent = hold ? 'Held' : 'Hold';
-        update();
-      };
-    });
-    update();
-    $('#check').onclick = () => {
-      if (!held().length) return hint('Look for the same supplier, invoice number and amount twice. Tap one of those bills.');
-      if (held().length > 1) return hint('Hold just one copy of the repeated bill. Tap a held entry to release it.');
-      const bill = invoices[held()[0].dataset.bill];
-      if (!invoices.some(other => other !== bill && other.supplier === bill.supplier && other.ref === bill.ref && other.amount === bill.amount)) {
-        return hint('Check the supplier as well as the invoice number. Tap this entry to release it and try another.');
-      }
-      finish();
-    };
-  } else if (s.kind === 'matching') {
-    const fields = [...main.querySelectorAll('[data-field]')];
-    const update = () => {
-      const keys = fields.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.field);
-      let matches = 0;
-      main.querySelectorAll('.bill').forEach((line, i) => {
-        const match = keys.length && invoices.some((other, j) => i !== j && keys.every(k => invoices[i][k] === other[k]));
-        line.classList.toggle('flag', !!match);
-        line.querySelector('.hold').textContent = match ? 'Flag' : 'Clear';
-        if (match) matches++;
-      });
-      const rule = keys.map(k => k === 'ref' ? 'invoice number' : k).join(' and ');
-      $('#case-total').textContent = rule ? `“Flag bills with the same ${rule}.” · ${matches} flagged` : 'Add a field to start matching.';
-      $('#feedback').replaceChildren();
-    };
-    fields.forEach(b => {
-      b.onclick = () => {
-        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-        update();
-      };
-    });
-    update();
-    $('#check').onclick = () => {
-      if (fields.some(b => b.getAttribute('aria-pressed') !== 'true')) {
-        return hint('Suppliers can reuse invoice numbers. One supplier can also issue many bills. Combine both fields.');
-      }
-      finish();
-    };
+  if (lessonNumber === 1) {
+    wireDay(s.kind, finish, hint);
+  } else if (s.kind === 'routine') {
+    routineEditor($('#routine'), {
+      title: 'My daily shortcut', job: notes.job || 'Plan two dinners using what is in the fridge',
+      pause: notes.pause || 'Ask me before buying missing ingredients.', mode: 'draft', cadence: 'manual'
+    }, finish);
   } else if (s.kind === 'lab') {
     const range = $('#range');
     const update = () => {
@@ -789,10 +725,11 @@ function openStep(index) {
     if (draft) {
       const base = typeof s.prompt === 'function' ? s.prompt(notes) : s.prompt;
       const update = () => {
-        $('.copy').disabled = !draft.value.trim() || !!(instruction && !instruction.value.trim());
-        if ($('#run-here')) $('#run-here').disabled = $('.copy').disabled;
-        $('.copy').innerHTML = `${icon('copy')} Copy message`;
-        $('.copy').nextElementSibling.textContent = '';
+        const copy = draft.nextElementSibling;
+        copy.disabled = !draft.value.trim() || !!(instruction && !instruction.value.trim());
+        if ($('#run-here')) $('#run-here').disabled = copy.disabled;
+        copy.innerHTML = `${icon('copy')} Copy message`;
+        copy.nextElementSibling.textContent = '';
         draft.style.height = 'auto';
         draft.style.height = `${draft.scrollHeight + 5}px`;
       };
@@ -816,18 +753,9 @@ function openStep(index) {
       if (field) {
         if (!field.value.trim()) return hint('Enter what you found in the tool. You can speak using your keyboard microphone.');
         notes[s.help] = field.value.trim();
-        if (s.help === 'guess') {
-          const answer = notes.guess.toLowerCase().replace(/[.!?]$/, '');
-          if (!/^(not stated|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/.test(answer)) {
-            return hint('Enter only the weekday, or type “Not stated” if the reply said the date was missing.');
-          }
-          const result = answer === 'not stated' ? 'This time AI spotted the missing date.' : 'That weekday was not promised by Dev. You caught an unsupported claim.';
-          return finish(`${result} ${s.good}`);
-        }
-        if (s.help === 'compare' || s.help === 'scenario') {
+        if (s.help === 'compare') {
           const amount = field.value.replace(/[₹, ]/g, '');
-          const expected = s.help === 'compare' ? '38000' : '20000';
-          if (amount !== expected) return hint(s.help === 'compare' ? 'Multiply ₹1,800 by 20, then add one ₹2,000 delivery charge. Enter the total, not the unit price.' : 'Friday has ₹40,000 available against ₹60,000 due. Check the gap, not the whole delayed payment.');
+          if (amount !== '38000') return hint('Multiply ₹1,800 by 20, then add one ₹2,000 delivery charge. Enter the total, not the unit price.');
         }
       }
       finish();
@@ -845,13 +773,13 @@ function milestone(index, review) {
     <progress max="${total}" value="${learner.completed}" aria-label="Overall progress"></progress>
     <p class="saved">${icon('tick')} ${learner.completed} of ${total} steps saved</p>
     ${recipe(recipes[number - 1])}
-    ${final ? '<p>Keep your prompt book handy for your next client call or business review.</p>' : `<p>Up next: <strong>${lessons[number].name}</strong></p>`}
-    <button class="primary wide" id="more">${final ? 'Open my prompt book' : `Start lesson ${number + 1}`} ${icon('right')}</button>
+    ${final ? '<p>Tomorrow, choose one small task. Try your saved shortcut and change what didn’t work.</p>' : `<p>Up next: <strong>${lessons[number].name}</strong></p>`}
+    <button class="primary wide" id="more">${final ? 'Open my shortcuts' : `Start lesson ${number + 1}`} ${icon('right')}</button>
     <button id="back">Back to lessons</button>
   </section></div>`);
   wireCopy(main);
   $('#back').onclick = home;
-  $('#more').onclick = final ? guide : () => openStep(index + 1);
+  $('#more').onclick = final ? () => shortcuts() : () => openStep(index + 1);
 }
 
 async function restore() {

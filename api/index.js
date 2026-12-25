@@ -2,7 +2,7 @@
 
 const { app } = require('@azure/functions');
 const { TableClient } = require('@azure/data-tables');
-const { coachMessages, askCoach } = require('./coach');
+const { coachMessages, askCoach, workflowSpec, workflowMessages } = require('./coach');
 const { randomBytes, createHash, scrypt, timingSafeEqual } = require('node:crypto');
 const derive = require('node:util').promisify(scrypt);
 
@@ -102,10 +102,32 @@ async function account(action, auth, body, context) {
   const expired = new Notice(401, 'Please sign in again. Your saved steps are still here.');
   if (!match) throw expired;
   const sid = hash(match[2]);
+  const editing = action === 'saveWorkflow' || action === 'removeWorkflow';
   const saved = await change('learners', match[1], row => {
     const sessions = active(row);
     if (!sessions.some(s => s.id === sid)) throw expired;
     if (action === 'logout') return { sessions: JSON.stringify(sessions.filter(s => s.id !== sid)) };
+    if (editing) {
+      const list = JSON.parse(row.workflows || '[]');
+      const index = list.findIndex(item => item.id === body.id);
+      if (body.id !== undefined && (index < 0 || body.version !== list[index].version)) {
+        throw new Notice(409, 'This workflow changed on another device. Reopen My workflows before editing.');
+      }
+      if (action === 'removeWorkflow') {
+        if (index < 0) throw new Notice(400, 'Choose a saved workflow to remove.');
+        list.splice(index, 1);
+      } else {
+        const spec = workflowSpec(body.workflow);
+        if (!spec) throw new Notice(400, 'Give the workflow a name, a job and a rule for when to stop.');
+        if (index < 0 && list.length >= 12) throw new Notice(400, 'You have 12 workflows. Remove one before adding another.');
+        const item = { ...spec, id: body.id ?? randomBytes(12).toString('hex'), version: (list[index]?.version || 0) + 1 };
+        if (index < 0) list.push(item);
+        else list[index] = item;
+      }
+      const workflows = JSON.stringify(list);
+      if (workflows.length > 30000) throw new Notice(400, 'Please shorten your saved instructions.');
+      return { workflows };
+    }
     if (action === 'progress') {
       if (!Number.isInteger(step) || step < 1 || step > TOTAL || step > row.completed + 1) {
         throw new Notice(409, 'Your other device may be ahead. Reopen the course and try again.');
@@ -115,16 +137,19 @@ async function account(action, auth, body, context) {
     return null;
   });
   const result = { name: saved.name, completed: saved.completed };
-  if (action === 'coach') {
-    const messages = coachMessages(body);
-    if (!messages) throw new Notice(400, 'Enter a shorter business question or start a new example.');
+  if (editing || action === 'workflows') result.workflows = JSON.parse(saved.workflows || '[]');
+  const running = action === 'runWorkflow';
+  if (action === 'coach' || running) {
+    const messages = running ? workflowMessages(body) : coachMessages(body);
+    if (!messages) throw new Notice(400, running ? 'Check your workflow fields and use a shorter example.' : 'Enter a shorter business question or start a new example.');
     if (!process.env.COURSE_AI_ORIGIN) throw new Notice(503, 'The AI coach is switched off. The lessons are still available.');
     // Reserve each attempt before inference, including timeouts. Registration cannot reset the shared cap.
     await limit(`coach-minute-${match[1]}`, 5, 1);
     await limit(`coach-day-${match[1]}`, 40, 1440, 'Your daily AI limit is reached. You can still use the lessons.');
     await limit('coach-shared', 300, 31 * 1440, 'This course has used its AI allowance. Continue with the lessons or use ChatGPT.');
     try {
-      result.answer = await askCoach(messages);
+      if (running) result.output = await askCoach(messages, true);
+      else result.answer = await askCoach(messages);
     } catch (error) {
       context.error('AI coach request failed', error.name, error.status, error.code);
       if (error.status === 429) throw new Notice(429, 'The AI service is busy. Try again in a minute.');
@@ -141,10 +166,10 @@ app.http('course', {
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     try {
       const { action } = request.params;
-      if (!['register', 'login', 'me', 'progress', 'logout', 'coach'].includes(action)) {
+      if (!['register', 'login', 'me', 'progress', 'logout', 'coach', 'workflows', 'saveWorkflow', 'removeWorkflow', 'runWorkflow'].includes(action)) {
         throw new Notice(404, 'Unknown request.');
       }
-      const maxBytes = action === 'coach' ? 6000 : 2048;
+      const maxBytes = ['coach', 'saveWorkflow', 'runWorkflow'].includes(action) ? 6000 : 2048;
       if (!request.headers.get('content-type')?.startsWith('application/json') ||
           Number(request.headers.get('content-length')) > maxBytes) {
         throw new Notice(400, 'Invalid request.');
