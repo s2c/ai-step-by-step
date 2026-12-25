@@ -1,8 +1,6 @@
 'use strict';
 
 const parts = ['Start using ChatGPT', 'Ideas, suppliers and clients', 'Meetings, research and alerts', 'Excel, automation and cash flow'];
-const send = (title, intro, prompt, reply, good) =>
-  ({ kind: 'send', title, intro, prompt, reply, good });
 const write = (title, intro, label, example, compose, good, carry) =>
   ({ kind: 'write', title, intro, label, example, compose, good, carry });
 const repair = (title, intro, source, label, start, accept, hint, good, numeric = false) =>
@@ -10,7 +8,14 @@ const repair = (title, intro, source, label, start, accept, hint, good, numeric 
 const lab = (title, intro, label, range, calculate, target, hint, good, carry) =>
   ({ kind: 'lab', title, intro, label, range, calculate, target, hint, good, carry });
 const rupees = amount => '₹' + amount.toLocaleString('en-IN');
-const callDraft = hour => `Would it be convenient to move our call from 3 pm to ${hour} pm today?`;
+const invoices = [
+  { supplier: 'Asha Paper', ref: 'P104', amount: 18000 },
+  { supplier: 'Asha Paper', ref: 'P209', amount: 12000 },
+  { supplier: 'Tara Tools', ref: 'P104', amount: 8000 },
+  { supplier: 'Asha Paper', ref: 'P104', amount: 18000 }
+];
+const runTotal = invoices.reduce((sum, bill) => sum + bill.amount, 0);
+const ledgerText = invoices.map(b => `${b.supplier}, ${b.ref}, ${rupees(b.amount)}`).join('; ');
 const chat = ['ChatGPT', 'https://chatgpt.com/'];
 const alerts = ['Google Alerts', 'https://www.google.com/alerts'];
 const live = (title, intro, prompt, instructions, confirm, good, tool = chat, help = '') =>
@@ -21,56 +26,52 @@ const quotes = 'Compare two quotes for 20 identical office chairs. A: ₹1,800 p
 const research = 'Search the web for one GST update for small Indian businesses published in the last 30 days. Use an official CBIC or GST portal source. Give the title, publication date, direct link, who it affects and one business action. If you find none, say so and do not invent an update.';
 const alertTopic = 'GST India small business';
 const briefing = 'Search the web for up to two developments from the past 7 days affecting small businesses in India. Focus on GST and working capital. For each, give a dated official source link, what changed and one action. If nothing is verified, say so. Separately suggest one low-cost idea to try. Keep it under 150 words.';
-const schedule = `Create a recurring task called “Monday business brief”. Every Monday morning, India time (Asia/Kolkata), do this: ${briefing} Notify me when ready.`;
+const schedule = notes => `Create a recurring task called “Monday business brief”. Every Monday morning, India time (Asia/Kolkata), do this: ${notes.preview || briefing} Notify me when ready.`;
 const cash = 'A shop starts Monday with ₹40,000. A customer will pay ₹25,000 on Wednesday. A supplier is owed ₹60,000 on Friday. No other cash moves. Show the running balance after each event. Then move the customer payment to next Monday. What is Friday’s shortfall? Suggest two actions before Friday.';
 
 const lessons = [
   {
-    name: 'Write a WhatsApp message', time: 3, icon: 'chat',
-    skill: 'You can draft a client message and adjust its length and tone.',
+    name: 'The ₹56,000 payment run', time: 4, icon: 'search',
+    skill: 'You held ₹18,000 for review, tightened the AI’s instructions and prepared a supplier enquiry.',
     steps: [
-      send('Ask for a first draft',
-        'AI means artificial intelligence. A chat assistant can turn your instructions into a draft. Try this practice chat. Just tap Send.',
-        'Write a polite WhatsApp message asking a client to move our call from 3 pm to 4 pm today.',
-        'Good morning. Would it be convenient to move our call from 3 pm to 4 pm today? Thank you.',
-        'Your instruction is called a prompt. Here you gave the task, the time and the tone.'),
-      send('Ask for a small change',
-        'Stay in the same conversation. You can ask for a change without repeating all the details.',
-        'Make it shorter and friendlier. Keep both times.',
-        'Hi, could we move today’s call from 3 pm to 4 pm?',
-        'That is a follow-up. The wording changed, but the day and both times stayed the same.'),
-      lab('Change the meeting time', 'Move the slider or tap + to try a later time. See how the draft changes. Choose 5, 6 or 7 pm.',
-        'New time in the afternoon', [4, 7, 4, 1], callDraft, n => n > 4,
-        'Tap + once to move the proposed call to 5 pm.',
-        'This is a practice preview. In a real chat, ask “Change only the time”. It is a request, not a confirmed appointment.', 'call'),
-      { kind: 'paste', title: 'Move a draft into a message',
-        intro: 'Tap Copy draft, then Paste into practice chat below. Nothing will go to a client.',
-        good: 'Making a draft did not send a WhatsApp message or change your calendar. In WhatsApp, touch and hold the message box, tap Paste, then read the draft before sending.' }
+      { kind: 'ledger', title: 'Would you approve ₹56,000?',
+        intro: 'Your client is about to pay. The AI assistant says all four bills look fine. Tap a suspicious entry to put it on hold. Tap again to undo.',
+        good: 'You caught a possible ₹18,000 overpayment. The addition was correct, but Asha Paper’s P104 appears twice. ₹38,000 remains for review. Nothing has been paid.' },
+      { kind: 'matching', title: 'Teach the assistant what to look for',
+        intro: 'A prompt is an instruction you give AI. Matching just the invoice number flags three bills. Change the rule to flag only the matching pair.',
+        good: 'Different suppliers can use the same invoice number. Adding the supplier removed a false alarm. This practice model follows your rule exactly. A real assistant can still make mistakes.' },
+      { kind: 'trim', title: 'Stop an unfair accusation',
+        intro: 'The assistant drafted a message. Tap the two claims you cannot prove to remove them. Keep the request for evidence.',
+        phrases: ['Please check invoice P104', 'and confirm the amount due', 'because you billed us twice', 'and we lost ₹18,000'],
+        hint: 'Keep the first two phrases. You have not established who made the error or whether money was lost.',
+        good: 'The second entry may be a posting error in your own books. The records justify a question, not an accusation.' },
+      lab('Prepare the supplier message', 'Use + or the slider to give the supplier more time to reply. Read the draft as you change it. Nothing will be sent.',
+        'Working days to reply', [1, 5, 1, 1],
+        n => `Hello, invoice P104 for ₹18,000 appears twice in our records. Could you confirm the amount due and send a copy of the invoice within ${n === 1 ? 'one working day' : n + ' working days'}? Thank you.`,
+        n => n > 1, 'Tap + to allow at least two working days.',
+        'You now have a draft for a real business situation. Next you’ll learn to ask ChatGPT for one yourself.', 'enquiry')
     ]
   },
   {
     name: 'Set up ChatGPT on your phone', time: 6, icon: 'phone',
     skill: 'You can open ChatGPT and enter a message with your keyboard or voice.',
     steps: [
-      { kind: 'type', title: 'Try the message box',
-        intro: 'Tap the empty box. Type meeting, or tap the microphone on your phone keyboard and say “meeting”. Then tap Send. You can also use the example.',
-        prompt: 'meeting', reply: 'Would you like a meeting reminder, an agenda or a summary?',
-        good: 'You entered a word and sent it. In a real chat, a whole question helps the assistant understand what you want.' },
+      write('What is your next meeting about?', 'Tap the box below. Type a few words or say them using the microphone on your phone keyboard. Use a fictional topic, not a client name.',
+        'Meeting topic', 'checking duplicate invoices', topic => `Please prepare an agenda for a meeting about ${topic}.`,
+        'Your words became the subject of a request. We’ll add a time and a goal next.', 'meeting'),
       repair('Correct what the phone heard', 'The phone heard the wrong time. Tap the number, erase it and type the hour you said.',
         'You said: “Our meeting is at four this afternoon.”', 'Meeting time (pm)', '5', text => text === '4',
         'The phone heard five instead of four. Replace 5 with 4.',
         'Voice typing is quick but can change names, dates and amounts. Read them back before sending.', true),
-      send('Give a full instruction',
-        'On many phones, the send button looks like an arrow. Here it is next to the word Send. Check the time, then try it.',
-        'Write a one-line reminder for our meeting at four this afternoon.',
-        'Just a friendly reminder that we’re meeting at 4 pm today.',
-        'This is a draft, not a reminder set on your phone. Nothing has been sent to anyone.'),
+      write('What should the meeting decide?', 'Write one decision you would like to make. Your agenda request will use the topic you just entered.',
+        'We need to decide…', 'who will check each bill', (text, notes) => `${notes.meeting || 'Prepare an agenda for a supplier meeting.'} We meet today at 4 pm for 15 minutes. We need to decide ${text}. Give me three questions to ask.`,
+        'Keep this request handy. In the next step you’ll try it in ChatGPT.', 'agenda'),
       live('Open the real ChatGPT',
-        'Now switch from practice to the real tool. ChatGPT is separate from this course. You can use it in your browser without installing anything.', '',
-        ['Open ChatGPT below. Choose Sign up if you are new, or Log in if you already have an account.',
+        'Take the request you built into ChatGPT. This is a separate service. You can use it in your browser without installing anything.', notes => notes.agenda || 'Prepare three questions for a 15-minute meeting about duplicate invoices.',
+        ['Tap Copy message, then open ChatGPT. Choose Sign up if you are new, or Log in if you already have an account.',
          'Use a sign-in method shown there, such as Google. Follow the instructions on that site. Your course password is only for this course.',
-         'Find the box where you can type a message. Return here using your phone’s recent apps or browser tabs.'],
-        'I can see the message box', 'Use this same ChatGPT account on your computer to find your chats. You’ll send your first real request next.', chat, 'install')
+         'Tap the message box, touch and hold, tap Paste and then the send arrow. Read the answer. Use your browser tabs or recent apps to return here.'],
+        'Keep this question', 'You gave the assistant a goal, then picked one useful question for your meeting. Use the same ChatGPT account on your computer to find your chats.', chat, 'install')
     ]
   },
   {
@@ -109,7 +110,7 @@ const lessons = [
         notes => `Turn this idea into a one-week trial: ${notes.idea || 'the first idea in your list'}. Give me a Monday checklist, a customer message and one number to compare on Friday.`,
         ['Find the previous conversation in your chat list. Paste the follow-up there and send it.',
          'Look for the first action, who should do it and a measurable result. Ask for anything missing.'],
-        'I have a one-week plan', 'A small trial lets you judge the idea from results, not from how convincing the wording sounds.'),
+        'Keep my first action', 'A small trial lets you judge the idea from results, not from how convincing the wording sounds.', chat, 'trial'),
       lab('Measure a trial', 'In a collection trial, 2 of 5 customers used to pay on time. Change the new result until it improves. Watch the percentage change.',
         'Customers paying on time out of 5', [0, 5, 2, 1],
         n => `Before: 40%\nAfter: ${n * 20}%\nChange: ${n * 20 - 40} percentage points`, n => n > 2,
@@ -125,17 +126,19 @@ const lessons = [
         n => `A: ${rupees(36000 + n)}\nB: ₹37,000\n${n === 1000 ? 'Both cost the same' : (n > 1000 ? 'B' : 'A') + ' saves ' + rupees(Math.abs(1000 - n))}`,
         n => n > 1000, 'At ₹1,000 the totals are equal. Try a little higher.',
         'If AI compares only unit prices, it can recommend the more expensive order. Always include delivery.'),
-      live('Make a comparison table', 'Use these fictional quotes. Ask AI to put both suppliers side by side.', quotes,
+      live('Make a comparison table', 'You have seven days before the office opens. Write an instruction for comparing price and delivery. The fictional facts are supplied.',
+        '20 identical chairs. A: ₹1,800 each plus ₹2,000 delivery, 5 days. B: ₹1,850 each delivered, 12 days. Taxes included. We need the chairs in 7 days.',
         ['Copy the message into a new ChatGPT chat and send it.', 'Find both totals and the delivery times. If the table is too wide, ask for one short paragraph per supplier.'],
-        'I found both totals', 'A costs ₹36,000 plus ₹2,000 delivery. B costs ₹37,000 including delivery. B saves ₹1,000 but takes longer.'),
+        'Compare my result', 'A costs ₹36,000 plus ₹2,000 delivery. B costs ₹37,000 including delivery. B saves ₹1,000 but takes longer.', chat, 'compare'),
       repair('Catch the missing constraint', 'The assistant chose B because it costs less. The office opens in seven days. Replace the supplier letter with the one that can deliver on time.',
         'A: ₹38,000 · 5 days\nB: ₹37,000 · 12 days', 'Supplier for opening day', 'B', text => text.toUpperCase() === 'A',
         'B needs twelve days. Type A for the supplier who can deliver within a week.',
         'A costs ₹1,000 more but meets the deadline. An assistant can optimise for the wrong thing. Say what matters most.'),
-      send('Negotiate without committing', 'Ask for a better price without placing an order.',
-        'Ask A whether they can supply 20 chairs for ₹37,000 including delivery within five days. Keep it polite. Do not confirm an order.',
-        'Thank you for the quote. Could you offer ₹37,000 for all 20 chairs, including delivery within five days? Please confirm the revised terms for our review.',
-        'You used the comparison to make a specific counteroffer.')
+      lab('Negotiate without committing', 'A wants ₹38,000. Lower your counteroffer until it matches or beats B, while keeping A’s five-day delivery.',
+        'Counteroffer in rupees', [35000, 38000, 38000, 500],
+        n => `Thank you for the quote. Could you supply 20 chairs for ${rupees(n)} including delivery within five days? Please confirm the revised terms for review.`,
+        n => n <= 37000, 'B offered ₹37,000. Tap − until you are at or below that figure.',
+        'You used the comparison to make a specific counteroffer without placing an order.', 'offer')
     ]
   },
   {
@@ -145,19 +148,17 @@ const lessons = [
       write('Ask for a document', 'Type or dictate a document and month, without a client name. Your prompt will update as you go.',
         'Document and month', 'April sales register', text => `Request the ${text} politely. Give me a short WhatsApp version and a formal email. Do not add a deadline or penalty.`,
         'Keep this for the final step. First, practise checking an example.', 'reminder'),
-      send('See a sample draft',
-        'Here is one version for a sales register. This is a fictional task. Tap Send to see how the request shapes the reply.',
-        'Politely ask for the April sales register in two sentences. Do not add a deadline.',
-        'Could you please share the April sales register through our usual secure channel? Thank you for your help.',
-        'Notice the document, month and tone. None of those requires a real client name.'),
+      write('Give it your own tone', 'How do you want this to sound to a longstanding client? Describe the tone in your own words.',
+        'Tone and length', 'warm and brief', (text, notes) => `${notes.reminder || 'Ask for the April sales register. Do not add deadlines.'} Make it ${text}.`,
+        'You have set the tone rather than accepting the assistant’s default. Now check a sample for invented details.', 'request'),
       { kind: 'trim', title: 'Remove two invented claims',
         intro: 'You asked only for the April sales register. Tap the extra phrases in this AI draft to cross them out. Tap again to restore.',
         phrases: ['Please send', 'the April sales register', 'by Friday', 'or a ₹500 penalty will apply'],
         good: 'A made-up fact in a convincing reply is sometimes called a hallucination. A deadline and penalty were invented here. Check every added claim against the source.' },
       live('Save a reusable draft', 'Ask for two versions. This is a rehearsal, so you do not have to send either one to anyone.',
-        notes => notes.reminder || 'Request the April sales register. Give me a brief WhatsApp version and a formal email with a subject line. Do not add any deadline or penalty.',
+        notes => notes.request || notes.reminder || 'Request the April sales register. Give me a brief WhatsApp version and a formal email with a subject line. Do not add any deadline or penalty.',
         ['Paste the message into ChatGPT and send it.', 'Choose the more useful reply. Copy it into a new note on your phone, or save an email draft with the recipient left blank.'],
-        'I saved a draft', 'You now have wording you can adapt next month. Check the month and recipient before using it.')
+        'Keep my opening line', 'You now have wording you can adapt next month. Check the month and recipient before using it.', chat, 'opening')
     ]
   },
   {
@@ -173,15 +174,14 @@ const lessons = [
         text => /^(not stated|unknown|not given|not mentioned|not specified|tbc|tbd)$/i.test(text),
         'Monday belongs to Asha only. Replace Monday with “not stated”.',
         'AI sometimes attaches a real detail to the wrong person. A blank is more useful than an invented commitment.'),
-      live('Turn a voice note into a plan', 'Use your keyboard microphone to dictate the example below in ChatGPT, or copy it. Short, rough sentences are fine.',
-        'Asha checks stock Monday. Dev sends ledger, date undecided. I call the supplier Tuesday. Make a checklist by person, task and date. Flag missing dates.',
-        ['Open ChatGPT and tap the message box. On your phone keyboard tap the microphone, speak and check the words before sending.',
+      live('Turn a voice note into a plan', 'Tell the assistant what to do with the meeting notes. Use your own words. Short, rough sentences are fine.',
+        'Asha checks stock Monday. Dev sends ledger, date undecided. I call the supplier Tuesday.',
+        ['Open ChatGPT and tap the message box. Paste your notes and request, or dictate them with the keyboard microphone.',
          'Find the three owners and check that Dev’s date is still open.'],
-        'I checked all three actions', 'You turned a spoken update into a team checklist. A missing date gives you a question for the team.'),
-      send('Close the loop', 'A short follow-up can save another meeting.',
-        'Write a two-line team update. Mention Asha’s Monday stock check and my Tuesday supplier call. Ask Dev to confirm a date for the ledger.',
-        'Asha will check stock on Monday, and I’ll call the supplier on Tuesday.\nDev, could you please confirm when you can send the ledger?',
-        'The team can see both the agreed actions and the one outstanding decision.')
+        'I checked all three actions', 'You turned a spoken update into a team checklist. A missing date gives you a question for the team.', chat, 'actions'),
+      write('Close the loop', 'Write the question you would ask Dev to settle the missing date. See it in the team update.',
+        'Your question for Dev', 'When can you send the ledger?', text => `Asha will check stock on Monday and I’ll call the supplier on Tuesday.\nDev, ${text}`,
+        'Your note separates the two commitments from the open question.')
     ]
   },
   {
@@ -192,11 +192,11 @@ const lessons = [
         'Practice notice · Published 12 June 2023 · Internal stock reporting', 'Publication year in the AI brief', '2026',
         text => text === '2023', 'Use the year printed after “Published”, not the year the assistant claimed.',
         'An assistant can use an old source or invent a citation. For current information, search the web and open the link yourself.', true),
-      live('Search for a new development', 'Use Web search rather than the search box for your old conversations.', research,
+      live('Search for a new development', 'Name a GST issue that interests you. Use Web search rather than the search box for your old conversations.', research,
         ['Copy the question. Open a new chat and tap + by the message box. Choose Web search if shown.',
          'Paste and send. Look for links next to the answer or a Sources button. If you see no search option, ask it to search the web in the message.',
          'If there is no recent result, try 90 days. If search is unavailable, open the CBIC portal in the next step.'],
-        'I checked the search result', 'A result of “no verified update” is useful too. Do not turn it into a made-up change.'),
+        'Record what I found', 'A result of “no verified update” is useful too. Do not turn it into a made-up change.', chat, 'research'),
       live('Open the source yourself', 'Tap a citation in the reply. For a central GST notice you can also use the CBIC portal below.', '',
         ['Find the original notice or circular. On the portal, look under GST for Notifications or Circulars.',
          'Read the title and publication date. Look separately for the effective date and who is covered.',
@@ -205,7 +205,7 @@ const lessons = [
       live('Make a three-line briefing', 'Use the same web-search conversation. If you found your own notice, include its public link or paste the relevant public paragraph.',
         notes => `Using only the official notice (${notes.source || 'see the public source in this chat'}), write three lines: what changed, who is affected and what to do next. State the effective date if given. Add the source link. If you cannot open the notice, tell me instead of guessing.`,
         ['Paste this instruction into the chat with the source. Send it.', 'Compare the three lines against the notice before keeping your summary.'],
-        'I compared my brief with the source', 'Use this pattern for an RBI announcement, an industry change or a new government scheme.')
+        'Keep the action', 'Use this pattern for an RBI announcement, an industry change or a new government scheme.', chat, 'briefAction')
     ]
   },
   {
@@ -232,11 +232,9 @@ const lessons = [
     name: 'Get help with Excel', time: 5, icon: 'grid',
     skill: 'You can ask for a formula and test it on invented rows.',
     steps: [
-      send('Describe a tiny worksheet',
-        'You do not need to upload a workbook. Describe a few fictional cells in words. B2 means column B, row 2.',
-        'In Excel, B2, B3 and B4 contain expenses. Give a formula for B5 to total them. Explain the range.',
-        '=SUM(B2:B4)\nThis adds the values from B2 through B4, including both ends.',
-        'This is a suggested formula, not a change to your workbook. Try it in a blank sheet first.'),
+      write('Describe your worksheet', 'B2 means column B, row 2. Name the kind of figures you would put in B2 through B4. No workbook upload needed.',
+        'What do the cells contain?', 'travel expenses', text => `In Excel, cells B2 to B4 contain ${text}. Give a formula for B5 to total all three rows. Explain the range.`,
+        'The formula should be =SUM(B2:B4). Next, see what happens when an assistant leaves out the last row.'),
       lab('Fix a formula that looks right', 'An AI formula forgot the taxi. Change its last row number until it includes all three expenses without including the total itself.',
         'Final row in the formula', [2, 5, 3, 1],
         n => `B2  Travel   ₹1,200\nB3  Meals     ₹850\nB4  Taxi         ₹450\n\nB5  =SUM(B2:B${n})\n${n === 5 ? 'Circular reference: B5 includes itself' : 'Total: ' + rupees([1200, 2050, 2500][n - 2])}`,
@@ -246,21 +244,21 @@ const lessons = [
         'B2  Travel   ₹1,200\nB3  Meals     ₹850\nB4  Taxi         ₹900', 'Correct total in rupees', '2500',
         text => text === '2950', 'Travel and meals total ₹2,050. Add the new ₹900 taxi bill.',
         'The total should increase by ₹450 to ₹2,950. Change a known input and check the result independently.', true),
-      live('Get a formula you can reuse', 'Now ask ChatGPT for a formula that highlights overdue customer balances. Use a blank worksheet if you have Excel.',
-        'In Excel, cell B2 is days overdue and C2 is unpaid rupees. Give me a formula in D2 that shows “Call” only if B2 is over 30 and C2 is positive. Show how to test it.',
+      live('Get a formula you can reuse', 'Your team calls customers only if payment is over 30 days late and money is still due. Tell ChatGPT the rule for showing “Call”.',
+        'In Excel, B2 is days overdue and C2 is unpaid rupees. I need a formula for D2. Show two test rows.',
         ['Send this to ChatGPT. Ask it to explain the formula in ordinary language.',
          'Try B2 as 31 and C2 as 500: expect Call. Change B2 to 30: expect no Call. If Excel is not handy, ask ChatGPT for both test rows and check them yourself.'],
-        'I checked both cases', 'Testing a value right on the boundary is a good way to catch a mistake before copying a formula down a sheet.')
+        'I checked both cases', 'Testing a value right on the boundary is a good way to catch a mistake before copying a formula down a sheet.', chat, 'excel')
     ]
   },
   {
     name: 'Schedule a Monday AI briefing', time: 8, icon: 'clock',
     skill: 'You can preview a briefing, set it to repeat and find the controls to change or stop it.',
     steps: [
-      live('Preview it once', 'Imagine starting each week with two updates and one idea. First run the request once, without a schedule.', briefing,
+      live('Preview your own briefing', 'Choose a topic you want to follow. First run the request once, without a schedule.', briefing,
         ['Send this in a new ChatGPT chat. Look for dated links and a separate suggestion.',
          'If the answer is too broad, try “Focus on retailers in India”. Check one link or note where no update was found.'],
-        'I reviewed the preview', 'A preview shows what to improve. It has not set up a repeating task.'),
+        'Use this for my briefing', 'A preview shows what to improve. It has not set up a repeating task.', chat, 'preview'),
       live('Set it to repeat', 'This next message asks ChatGPT to run a real weekly task. Use a signed-in text chat, not voice mode. Availability depends on your account.', schedule,
         ['Copy the request, open ChatGPT and paste it into a normal chat. Change the topic if you want. Send it once.',
          'Look for a task confirmation, not just a draft. If needed, open the side menu on the web and choose Scheduled → New task.',
@@ -285,25 +283,26 @@ const lessons = [
         n => `Collection: ${['Wednesday', 'Thursday', 'Friday morning', 'Saturday', 'Sunday', 'Next Monday'][n]}\nFriday after paying ₹60,000:\n${n <= 2 ? '₹5,000 left' : '₹20,000 short'}`,
         n => n === 5, 'Slide all the way to 5 days late: next Monday.',
         'AI can model a date you give it. It cannot know when the customer will actually pay. Test more than one assumption.'),
-      live('Ask “what if?”', 'Now change just one assumption. What if the customer pays late?', cash,
+      live('Ask “what if?”', 'Write the question that will make the assistant compare an on-time receipt with one delayed until next Monday.',
+        'A shop starts Monday with ₹40,000. A customer is due to pay ₹25,000 on Wednesday. A supplier is owed ₹60,000 on Friday. No other cash moves.',
         ['Copy this into a new chat. Ask for two columns if you want to see both scenarios side by side.',
          'Find Friday in each scenario. Note the difference between the closing balance and the cash needed.'],
-        'I compared both Fridays', 'A change in timing can turn a comfortable balance into an immediate funding need.'),
+        'I compared both Fridays', 'A change in timing can turn a comfortable balance into an immediate funding need.', chat, 'scenario'),
       repair('Check the size of the gap', 'A draft confuses the delayed receipt with the amount needed on Friday. Replace its estimate with the actual shortfall.',
         'Available: ₹40,000\nDue on Friday: ₹60,000\nArriving next week: ₹25,000', 'Cash shortfall in rupees', '25000',
         text => text === '20000', 'Ignore next week’s money. Subtract ₹40,000 from ₹60,000.',
         'The shortfall is ₹20,000. The entire delayed receipt is not the funding need.', true),
       live('Prepare a note for the owner', 'Finish with something a business owner can act on.',
-        'Write a three-line note to the shop owner. If the ₹25,000 receipt is late, Friday’s shortfall is ₹20,000. Suggest two calls to make today and one question for each. Do not assume anyone has agreed to a change.',
+        'If the ₹25,000 receipt is late, Friday’s shortfall is ₹20,000. Do not assume anyone has agreed to a change.',
         ['Send the request. Check that both calls have a clear purpose and the ₹20,000 gap is correct.',
          'Save the note for practice. Try the same method later with a change in rent, selling price or order size.'],
-        'I have an action plan', 'You used AI to explore a change, check the numbers and decide what to do next.')
+        'Keep my next action', 'You used AI to explore a change, check the numbers and decide what to do next.', chat, 'owner')
     ]
   }
 ];
 
 const recipes = [
-  ['Move a client call', 'Draft a WhatsApp message asking to move our call from 3 pm to 4 pm today. Give me two short versions: one formal and one friendly. Keep both times in each.'],
+  ['Review a payment run', `Review this fictional payment list: ${ledgerText}. Flag repeated supplier and invoice number pairs. Show the total before and after holding one suspected duplicate. Do not assume fraud or authorise payment.`],
   ['Prepare a meeting agenda', 'Give me three questions to ask a shop owner in a 15-minute meeting about late payments. Start with the most useful question.'],
   ['Explain working capital', 'Explain working capital to a first-time shop owner in three lines. Give a fictional example in rupees.'],
   ['Generate collection ideas', ideas],

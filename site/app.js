@@ -199,9 +199,9 @@ function auth(create, message = '') {
   page(`<div class="welcome wrap">
     <section class="intro">
       <div class="headline">
-        <p class="eyebrow">For chartered accountants</p>
-        <h1>Learn AI, <br><em>step by step.</em></h1>
-        <p class="lead">Try real AI tools, test business ideas and set up a weekly briefing in 12 hands-on lessons.</p>
+        <p class="eyebrow">Your first case · 4 minutes</p>
+        <h1>Would you<br><em>pay ₹56,000?</em></h1>
+        <p class="lead">AI says all four bills are ready to pay. Your client wants a second opinion. Can you spot what it missed?</p>
       </div>${art}
     </section>
     <section class="paper signup" aria-labelledby="entry">
@@ -215,7 +215,7 @@ function auth(create, message = '') {
           <button type="button" id="show" aria-label="Show password">Show</button></div>
         ${create ? '<small>Just 6 digits is fine. Use a new password you’ll remember.</small>' : ''}
         <p role="alert" id="error"></p>
-        <button class="primary wide" id="submit">${action} ${icon('right')}</button>
+        <button class="primary wide" id="submit">${create ? 'Create account & start' : action} ${icon('right')}</button>
       </form>
       <p class="save-info">${icon('tick')} Progress saves across devices</p>
     </section>
@@ -250,7 +250,10 @@ function auth(create, message = '') {
       token = learner.token;
       setPref('access', token);
       setPref('returning', 'yes');
-      home();
+      if (create) {
+        history.replaceState({ home: true }, '');
+        openStep(0);
+      } else home();
     } catch (error) {
       $('#error').textContent = error.message;
       $('#switch').disabled = $('#submit').disabled = false;
@@ -266,12 +269,12 @@ function home() {
   const n = Math.floor(count / stepsPerLesson);
   const finished = count === total;
   const headline = finished ? 'Course complete!' : lessons[n].name;
-  const cta = finished ? 'Open my prompt book' : count ? 'Continue learning' : 'Start lesson 1';
+  const cta = finished ? 'Open my prompt book' : count ? 'Continue learning' : 'Review the four bills';
   page(`<section class="dashboard wrap">
     <div class="hero">
       <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % 4 + 1} of 4`}</p>
         <h1>${headline}</h1>
-        <p>${finished ? 'Choose a business task from your prompt book or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'Start with a single tap. No typing needed for this lesson.'}</p>
+        <p>${finished ? 'Choose a business task from your prompt book or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'The AI assistant says every bill is ready to pay. Your client wants a second opinion.'}</p>
         <button class="primary" id="resume">${cta} ${icon('right')}</button>
       </div>${art}
     </div>
@@ -302,7 +305,12 @@ function copyButton(label = 'Copy message') {
 function wireCopy(container) {
   container.querySelectorAll('.copy').forEach(button => {
     button.onclick = async () => {
-      const text = button.previousElementSibling.textContent;
+      const source = button.previousElementSibling;
+      const text = source.value ?? source.textContent;
+      if (!text.trim()) {
+        button.nextElementSibling.textContent = 'Enter your message first.';
+        return;
+      }
       try {
         await navigator.clipboard.writeText(text);
         button.innerHTML = `${icon('tick')} Copied`;
@@ -315,11 +323,11 @@ function wireCopy(container) {
 }
 
 function recipe([label, text]) {
-  return `<details><summary>${label}</summary><p>${text}</p>${copyButton()}</details>`;
+  return `<details><summary>${label}</summary><textarea rows="5" aria-label="Edit example: ${label}">${text}</textarea>${copyButton()}</details>`;
 }
 
 function guide() {
-  popup('Your business prompt book', `<p>Tap a task and copy the example into an AI chat. Try it as written first. Then change the details to suit your business, leaving out client identifiers.</p>
+  popup('Your business prompt book', `<p>Tap a task, edit the wording for your own business, then copy it into your AI chat. Leave out client identifiers.</p>
     ${recipes.map(recipe).join('')}
     <p>${link(chat[1], 'Open ChatGPT')}</p>
     <p>${link(alerts[1], 'Open Google Alerts')}</p>
@@ -340,13 +348,31 @@ function toolHelp(mode) {
 }
 
 const observations = {
+  install: ['Which question would you ask first?', 'A few words from your agenda'],
   idea: ['What idea will you test?', 'A few words from the answer'],
+  trial: ['What would you do on Monday?', 'Name one first action'],
+  compare: ['How much does A cost with delivery?', 'Enter the total in rupees'],
+  opening: ['Your preferred opening line', 'Use fictional details'],
   guess: ['What did ChatGPT actually say?', 'Weekday or Not stated'],
+  research: ['What did you find?', 'Headline or “No verified update”'],
   source: ['Public notice title or link', 'Paste or type what you opened'],
+  briefAction: ['What should a client do next?', 'One action or “Not stated”'],
+  scenario: ['Friday shortfall if the receipt is late', 'Enter the amount in rupees'],
+  owner: ['What is the first call you would make?', 'Who and why?'],
   schedule: ['Name shown in the saved task', 'Read it from the task list'],
   manage: ['When does it run next?', 'Day and time window'],
   manual: ['Topic shown under My Alerts', 'Your saved alert topic'],
   frequency: ['How often is it set to run?', 'Read the frequency in Google Alerts']
+};
+
+const coaching = {
+  compare: ['What should AI compare?', 'Ask for the total cost and who can deliver in time.'],
+  actions: ['How should the team see the work?', 'Ask for a list with a person and a due date for each task.'],
+  research: ['Which GST topic interests you?', 'For example, e-invoicing or input tax credit.', 'Focus on: '],
+  excel: ['What rule should the formula use?', 'Ask it to show “Call” only after 30 days and only for a positive balance.'],
+  preview: ['What do you want in your weekly briefing?', 'For example, credit for small manufacturers.', 'Give priority to: '],
+  scenario: ['What should AI work out?', 'Ask about the Friday balance if the receipt moves to next Monday.'],
+  owner: ['What should the owner get?', 'Ask for a short action plan with two calls to make.']
 };
 
 function manualBrief(mode) {
@@ -361,16 +387,29 @@ function manualBrief(mode) {
 }
 
 function exercise(s) {
-  if (s.kind === 'send' || s.kind === 'type') {
-    return `<div class="practice"><div class="tag">${icon('chat')} Practice chat · Sample replies</div>
-      ${s.kind === 'type' ? `<label for="typing">Your message</label><input id="typing" autocomplete="off" maxlength="40" placeholder="Type ${s.prompt} here"><button id="fill">Use the example</button>` : `<div class="bubble">${s.prompt}</div>`}
-      <button class="primary" id="send">Send ${icon('right')}</button></div>`;
+  if (s.kind === 'ledger' || s.kind === 'matching') {
+    const review = s.kind === 'ledger';
+    return `<div class="caseboard">
+      ${review ? '<div class="case-top">Practice payment run <small>Nothing will be paid</small></div>' :
+        `<div class="case-top">Practice rule <small>Tap to add or remove a field</small></div>
+         <div class="rule-fields"><button data-field="supplier" aria-pressed="false">Supplier</button><button data-field="ref" aria-pressed="true">Invoice no.</button></div>`}
+      ${invoices.map((b, i) => {
+        const line = `<span>${b.supplier}<small>Invoice ${b.ref}</small></span><strong>${rupees(b.amount)}</strong>`;
+        return review ? `<button class="bill" data-bill="${i}" aria-pressed="false">${line}<span class="hold">Hold</span></button>` :
+          `<div class="bill" data-bill="${i}">${line}<span class="hold"></span></div>`;
+      }).join('')}
+      <div id="case-total" aria-live="polite"></div></div>
+      <button id="check" class="primary wide">${review ? 'Check my payment run' : 'Check my rule'}</button>`;
   }
   if (s.kind === 'live') {
     const [tool, url] = s.tool;
     const observation = observations[s.help];
+    const coach = coaching[s.help];
     return `<div class="tag">${icon('open')} Real task · ${tool}</div>
-      ${s.prompt ? `<div class="sample"><strong>${s.tool === alerts ? 'Topic to follow' : 'Your message'}</strong><p id="live-text"></p>${copyButton()}</div>` : ''}
+      ${coach ? `<label for="instruction">${coach[0]}</label><small>${coach[1]}</small>
+        <textarea id="instruction" rows="2" maxlength="350" placeholder="Type or dictate your instruction"></textarea>` : ''}
+      ${s.prompt ? `<div class="sample"><label for="live-text">${s.tool === alerts ? 'Topic to follow' : 'Your message · Edit before copying'}</label>
+        <textarea id="live-text" rows="4" maxlength="1800"></textarea>${copyButton()}</div>` : ''}
       <a class="launch" href="${url}" target="_blank" rel="noopener noreferrer">Open ${tool} ${icon('open')}</a>
       <ol class="instructions">${s.instructions.map(item => `<li>${item}</li>`).join('')}</ol>
       ${toolHelp(s.help)}
@@ -381,7 +420,7 @@ function exercise(s) {
   }
   if (s.kind === 'write') {
     return `<label for="entry-text">${s.label}</label><input id="entry-text" maxlength="180" placeholder="Type or use your keyboard mic" autocomplete="off">
-      <button id="fill">Use example: ${s.example}</button>
+      <small class="example">For example: ${s.example}</small>
       <div class="sample"><strong>Your working draft</strong><p id="built">Your words will appear here.</p>${copyButton()}</div>
       <button id="check" class="primary wide">Use my draft ${icon('right')}</button>`;
   }
@@ -398,7 +437,7 @@ function exercise(s) {
       <div class="row slider"><button id="minus" aria-label="Decrease">−</button>
       <input type="range" id="range" min="${min}" max="${max}" value="${initial}" step="${step}">
       <button id="plus" aria-label="Increase">+</button></div>
-      <div class="sample"><p id="result" aria-live="polite"></p></div></div>
+      <div class="sample"><p id="result" aria-live="polite"></p>${s.carry ? copyButton('Copy my draft') : ''}</div></div>
       <button class="primary wide" id="check">Check the result</button>`;
   }
   if (s.kind === 'trim') {
@@ -406,18 +445,13 @@ function exercise(s) {
       <div class="sample"><strong>Your revised message</strong><p id="revised" aria-live="polite"></p></div>
       <button class="primary wide" id="check">Check the draft</button>`;
   }
-  if (s.kind === 'paste') {
-    return `<div class="sample"><strong>Draft</strong><p id="draft"></p><button id="take" class="secondary">Copy draft</button></div>
-      <div class="practice"><div class="tag">${icon('chat')} Practice chat · Nothing is sent</div><p id="pasted" aria-live="polite">Your message will appear here.</p>
-      <button id="put" class="primary wide">Paste into practice chat</button></div>`;
-  }
   throw new Error('Unsupported course activity: ' + s.kind);
 }
 
 function listen() {
   if (reading) return stopReading();
-  const text = [...main.querySelectorAll('h1,.question p,.bubble,.question label,.phrases button,.sample strong,li,#feedback p')];
-  const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.innerText))].join('. '));
+  const text = [...main.querySelectorAll('h1,.question p,.question label,.bill,.rule-fields button,#case-total,.phrases button,.sample strong,#live-text,li,#feedback p')];
+  const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.value || node.innerText))].join('. '));
   reading = speech;
   speech.lang = 'en-IN';
   speech.rate = 0.9;
@@ -468,13 +502,13 @@ function openStep(index) {
     $('#feedback').innerHTML = `<div class="hint"><strong>Try again</strong><p>${text}</p></div>`;
     reveal($('#feedback'));
   }
-  async function finish(reply = '', feedback = s.good) {
+  async function finish(feedback = s.good) {
     if (solved) return;
     solved = true;
     stopReading();
     $('#exercise').querySelectorAll('button:not(.copy),input').forEach(el => { el.disabled = true; });
-    $('#feedback').innerHTML = `${reply ? `<div class="reply"><strong>${icon('star')} Sample reply</strong><p>${reply}</p></div>` : ''}
-      <div class="good"><strong>${icon('tick')} ${s.kind === 'repair' || s.kind === 'trim' ? 'What the AI missed' : 'Step complete'}</strong><p></p></div>`;
+    $('#exercise').querySelectorAll('textarea').forEach(el => { el.readOnly = true; });
+    $('#feedback').innerHTML = `<div class="good"><strong>${icon('tick')} ${s.kind === 'repair' || s.kind === 'trim' || s.kind === 'ledger' ? 'What the AI missed' : 'Step complete'}</strong><p></p></div>`;
     $('#feedback .good p').textContent = feedback;
     await save();
   }
@@ -507,7 +541,61 @@ function openStep(index) {
     reveal($('#next'));
   }
   wireCopy(main);
-  if (s.kind === 'lab') {
+  if (s.kind === 'ledger') {
+    const bills = [...main.querySelectorAll('.bill')];
+    const held = () => bills.filter(b => b.getAttribute('aria-pressed') === 'true');
+    const update = () => {
+      const amount = held().reduce((sum, b) => sum + invoices[b.dataset.bill].amount, 0);
+      $('#case-total').innerHTML = `<span>On hold <b>${rupees(amount)}</b></span><span>Remaining <b>${rupees(runTotal - amount)}</b></span>`;
+      $('#feedback').replaceChildren();
+    };
+    bills.forEach(b => {
+      b.onclick = () => {
+        const hold = b.getAttribute('aria-pressed') === 'false';
+        b.setAttribute('aria-pressed', String(hold));
+        b.querySelector('.hold').textContent = hold ? 'Held' : 'Hold';
+        update();
+      };
+    });
+    update();
+    $('#check').onclick = () => {
+      if (!held().length) return hint('Look for the same supplier, invoice number and amount twice. Tap one of those bills.');
+      if (held().length > 1) return hint('Hold just one copy of the repeated bill. Tap a held entry to release it.');
+      const bill = invoices[held()[0].dataset.bill];
+      if (!invoices.some(other => other !== bill && other.supplier === bill.supplier && other.ref === bill.ref && other.amount === bill.amount)) {
+        return hint('Check the supplier as well as the invoice number. Tap this entry to release it and try another.');
+      }
+      finish();
+    };
+  } else if (s.kind === 'matching') {
+    const fields = [...main.querySelectorAll('[data-field]')];
+    const update = () => {
+      const keys = fields.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.field);
+      let matches = 0;
+      main.querySelectorAll('.bill').forEach((line, i) => {
+        const match = keys.length && invoices.some((other, j) => i !== j && keys.every(k => invoices[i][k] === other[k]));
+        line.classList.toggle('flag', !!match);
+        line.querySelector('.hold').textContent = match ? 'Flag' : 'Clear';
+        if (match) matches++;
+      });
+      const rule = keys.map(k => k === 'ref' ? 'invoice number' : k).join(' and ');
+      $('#case-total').textContent = rule ? `“Flag bills with the same ${rule}.” · ${matches} flagged` : 'Add a field to start matching.';
+      $('#feedback').replaceChildren();
+    };
+    fields.forEach(b => {
+      b.onclick = () => {
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        update();
+      };
+    });
+    update();
+    $('#check').onclick = () => {
+      if (fields.some(b => b.getAttribute('aria-pressed') !== 'true')) {
+        return hint('Suppliers can reuse invoice numbers. One supplier can also issue many bills. Combine both fields.');
+      }
+      finish();
+    };
+  } else if (s.kind === 'lab') {
     const range = $('#range');
     const update = () => {
       const n = range.valueAsNumber;
@@ -515,6 +603,10 @@ function openStep(index) {
       $('#minus').disabled = n <= Number(range.min);
       $('#plus').disabled = n >= Number(range.max);
       $('#result').textContent = s.calculate(n);
+      if (s.carry) {
+        $('.copy').innerHTML = `${icon('copy')} Copy my draft`;
+        $('.copy').nextElementSibling.textContent = '';
+      }
       $('#feedback').replaceChildren();
     };
     range.oninput = update;
@@ -546,9 +638,8 @@ function openStep(index) {
       $('#feedback').replaceChildren();
     };
     field.oninput = update;
-    $('#fill').onclick = () => { field.value = s.example; update(); };
     $('#check').onclick = () => {
-      if (!field.value.trim()) return hint('Enter a few words, or tap Use example.');
+      if (!field.value.trim()) return hint('Type a few words or tap the microphone on your keyboard. The example can help you start.');
       if (s.carry) notes[s.carry] = $('#built').textContent;
       finish();
     };
@@ -567,26 +658,37 @@ function openStep(index) {
     });
     update();
     $('#check').onclick = () => {
-      if (kept().join(' ') !== s.phrases.slice(0, 2).join(' ')) return hint('Keep the request for the register. Remove the deadline and the penalty.');
-      finish();
-    };
-  } else if (s.kind === 'paste') {
-    $('#draft').textContent = notes.call || callDraft(5);
-    let draft;
-    $('#take').onclick = () => {
-      draft = $('#draft').textContent;
-      $('#take').textContent = 'Copied in practice';
-      $('#feedback').replaceChildren();
-    };
-    $('#put').onclick = () => {
-      if (!draft) return hint('Tap Copy draft above first. Then try Paste.');
-      $('#pasted').textContent = draft;
+      if (kept().join(' ') !== s.phrases.slice(0, 2).join(' ')) return hint(s.hint || 'Keep the request for the register. Remove the deadline and the penalty.');
       finish();
     };
   } else if (s.kind === 'live') {
-    if (s.prompt) $('#live-text').textContent = typeof s.prompt === 'function' ? s.prompt(notes) : s.prompt;
+    const draft = $('#live-text');
+    const instruction = $('#instruction');
+    if (draft) {
+      const base = typeof s.prompt === 'function' ? s.prompt(notes) : s.prompt;
+      const update = () => {
+        $('.copy').disabled = !draft.value.trim() || !!(instruction && !instruction.value.trim());
+        $('.copy').innerHTML = `${icon('copy')} Copy message`;
+        $('.copy').nextElementSibling.textContent = '';
+        draft.style.height = 'auto';
+        draft.style.height = `${draft.scrollHeight + 5}px`;
+      };
+      draft.value = base;
+      draft.oninput = update;
+      if (instruction) {
+        instruction.oninput = () => {
+          const value = instruction.value.trim();
+          draft.value = value ? `${base}\n${coaching[s.help][2] || ''}${value}` : base;
+          update();
+        };
+      }
+      update();
+    }
     if ($('#manual')) $('#manual').onclick = () => { notes.manualBrief = true; openStep(index); };
     $('#tried').onclick = () => {
+      if (instruction && !instruction.value.trim()) return hint('Add your own instruction above before trying it in the tool.');
+      if (draft && !draft.value.trim()) return hint('Your message is empty. Add your request first.');
+      if (s.help === 'preview') notes.preview = draft.value;
       const field = $('#observed');
       if (field) {
         if (!field.value.trim()) return hint('Enter what you found in the tool. You can speak using your keyboard microphone.');
@@ -597,18 +699,15 @@ function openStep(index) {
             return hint('Enter only the weekday, or type “Not stated” if the reply said the date was missing.');
           }
           const result = answer === 'not stated' ? 'This time AI spotted the missing date.' : 'That weekday was not promised by Dev. You caught an unsupported claim.';
-          return finish('', `${result} ${s.good}`);
+          return finish(`${result} ${s.good}`);
+        }
+        if (s.help === 'compare' || s.help === 'scenario') {
+          const amount = field.value.replace(/[₹, ]/g, '');
+          const expected = s.help === 'compare' ? '38000' : '20000';
+          if (amount !== expected) return hint(s.help === 'compare' ? 'Multiply ₹1,800 by 20, then add one ₹2,000 delivery charge. Enter the total, not the unit price.' : 'Friday has ₹40,000 available against ₹60,000 due. Check the gap, not the whole delayed payment.');
         }
       }
       finish();
-    };
-  } else {
-    if ($('#fill')) $('#fill').onclick = () => { $('#typing').value = s.prompt; };
-    $('#send').onclick = () => {
-      if (s.kind === 'type' && $('#typing').value.trim().toLowerCase().replace(/[.!?]$/, '') !== s.prompt) {
-        return hint(`For this practice, enter just the word “${s.prompt}”, or tap Use the example.`);
-      }
-      finish(s.reply);
     };
   }
 }

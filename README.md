@@ -2,9 +2,9 @@
 
 [Open the course](https://s2c.github.io/ai-step-by-step/) on a phone or computer. Choose a username and a new password of at least six characters. Six digits alone are accepted. On another device, select **Sign in** rather than creating a second account. No email is collected, so there is no email password reset.
 
-Twelve lessons contain four steps each. Learners draft messages, generate business ideas, compare quotes, check a spreadsheet range, repair invented claims and model a late payment. Each lesson ends with a copyable business prompt.
+Twelve lessons contain four steps each. The first case opens immediately after registration: review a fictional ₹56,000 payment run, refine a duplicate check, correct an accusation and prepare a supplier enquiry. Learners write their own instructions, generate business ideas, compare quotes, check a spreadsheet range, repair invented claims and model a late payment. Each lesson ends with an editable business prompt.
 
-Practice replies and calculators run locally. Real tasks open ChatGPT, Google Alerts or an official source. Learners sign in to external services themselves, try prompts, bring observations back, and confirm completion. The course cannot inspect accounts, run a schedule, or verify external activity. Lesson 11 uses ChatGPT Scheduled or Gemini Tasks where supported. Instructions include reviewing and stopping the schedule. The external services may have account or usage limits.
+Practice cases and calculators run locally. Real tasks open ChatGPT, Google Alerts or an official source. Learners sign in to external services themselves, try prompts, bring observations back, and confirm completion. The course cannot inspect accounts, run a schedule, or verify external activity. Lesson 11 uses ChatGPT Scheduled or Gemini Tasks where supported. Instructions include reviewing and stopping the schedule. The external services may have account or usage limits.
 
 ## How it works
 

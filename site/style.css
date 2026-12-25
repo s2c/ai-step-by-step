@@ -61,7 +61,7 @@ footer button { font-size: .86rem; font-weight: 550; color: var(--muted); }
   background: #fff; border-radius: 26px; border: 1px solid #e4e1d7;
   box-shadow: 0 4px 9px #3a423307, 0 16px 48px #3a42330a;
 }
-.eyebrow, .tag, .step-cap, .topic, .sample > strong, .reply strong, .good strong, .status-line > span, .saved {
+.eyebrow, .tag, .step-cap, .topic, .sample > strong, .good strong, .status-line > span, .saved {
   display: flex; align-items: center; gap: .46rem; font-weight: 650; color: var(--teal);
 }
 .eyebrow { font-size: .78rem; font-weight: 750; text-transform: uppercase; letter-spacing: .12em; }
@@ -98,7 +98,7 @@ input:focus { outline: 3px solid #1a8f7644; border-color: var(--teal); }
 .signup small { margin-top: .58rem; }
 #submit { margin: 1.35rem auto .4rem; }
 .switch { font-size: .95rem; margin-top: .25rem; color: var(--muted); }
-.switch button, #fill { text-decoration: underline; text-underline-offset: 4px; }
+.switch button { text-decoration: underline; text-underline-offset: 4px; }
 [role=alert]:not(:empty), #storage:not(:empty) { color: #912e18; background: #fff0e6; padding: .8rem; margin-top: 1rem; border-radius: 10px; }
 #storage:not(:empty) { text-align: center; }
 .dashboard { width: min(960px, 90%); padding-block: 2.1rem 3.2rem; }
@@ -136,14 +136,42 @@ progress::-moz-progress-bar { background: var(--teal); border-radius: 12px; }
 .progress-dots .now { background: var(--gold); }
 .task, .milestone { padding: 2rem 2.1rem; }
 .task h1 { margin: .64rem 0 .88rem; font-size: 2.05rem; }
-.topic, .tag, .sample > strong, .reply strong { font-size: .9rem; }
+.topic, .tag, .sample > strong { font-size: .9rem; }
 .question > p { margin: 0 0 1.2rem; font-size: 1.07rem; }
-.sample, .practice, .good, .hint, .reply { padding: 1rem 1.12rem; border-radius: 16px; margin: 1.1rem 0; }
-.sample, .practice { background: #f7f5ed; }
-.sample p, .reply p, .good p, .hint p { margin-top: .35rem; white-space: pre-wrap; }
-.practice .bubble { color: var(--ink); background: #dcefe5; margin: 1rem 0 1rem 7%; padding: .88rem 1.05rem; border-radius: 18px 18px 3px 18px; }
-.practice #send { display: flex; margin: .8rem 0 0 auto; }
-.reply { background: #f2f6f5; border: 1px solid #d6e2dd; }
+.sample, .good, .hint { padding: 1rem 1.12rem; border-radius: 16px; margin: 1.1rem 0; }
+.sample { background: #f7f5ed; }
+.sample p, .good p, .hint p { margin-top: .35rem; white-space: pre-wrap; }
+.caseboard { border: 1px solid #d4dbd4; border-radius: 16px; overflow: hidden; margin: 1rem 0; }
+.case-top, #case-total { padding: .75rem .95rem; font-size: .92rem; font-weight: 600; }
+.case-top { background: var(--ink); color: white; }
+.case-top small { color: #e4f3eb; font-weight: 400; }
+.bill, #case-total, .case-top, .rule-fields { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.bill {
+  width: 100%; border-radius: 0; border-bottom: 1px solid var(--line); text-align: left;
+  padding: .65rem .85rem; color: var(--ink); font-size: .96rem; font-weight: 600;
+}
+.bill span:first-child { flex: 1; }
+.bill small { font-weight: 400; }
+.bill strong, #case-total b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bill .hold { color: var(--teal); padding: .34rem .52rem; background: var(--mint); border-radius: 8px; font-size: .84rem; }
+.bill[aria-pressed=true], .bill.flag { background: #fff3d8; }
+.bill[aria-pressed=true] .hold, .bill.flag .hold { color: #70400d; background: #ffdb85; }
+.bill:focus-visible { outline-offset: -4px; }
+#case-total { background: #f6f5ee; color: var(--ink); }
+#case-total span { font-size: .8rem; color: var(--muted); font-weight: 500; }
+#case-total b { display: block; color: var(--ink); font-size: 1.22rem; }
+.rule-fields { background: #f6f5ee; padding: .55rem; }
+.rule-fields button { flex: 1; border: 1px solid var(--teal); background: white; font-size: .92rem; }
+.rule-fields button::before { content: "+"; }
+.rule-fields button[aria-pressed=true] { color: white; background: var(--teal); }
+.rule-fields button[aria-pressed=true]::before { content: "✓"; }
+textarea {
+  display: block; font: inherit; color: var(--ink); resize: vertical; width: 100%;
+  border: 1.5px solid #99ada7; border-radius: 12px; padding: .65rem; background: white; margin: .55rem 0;
+}
+.example { margin-top: .35rem; }
+#exercise label[for=live-text] { margin-top: 0; }
+.copy:disabled { opacity: .58; }
 .hint { background: #fff1d9; color: #654120; }
 .hint strong { color: #84410e; }
 .good { background: var(--mint); }
@@ -161,8 +189,6 @@ progress::-moz-progress-bar { background: var(--teal); border-radius: 12px; }
 #amount { color: var(--teal); font-size: 1.2rem; }
 #result { margin: 0; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
 #correction { margin-bottom: 1rem; }
-#take, #put { margin-top: .9rem; }
-#pasted { margin-top: .8rem; }
 .phrases button { display: inline; text-align: left; margin: .25rem 0; padding: .45rem .63rem; border: 1px solid #7b9e91; }
 .phrases button[aria-pressed=true] { background: #fff2e1; color: #813218; text-decoration: line-through 2px; }
 .milestone details { text-align: left; border-bottom: 1px solid var(--line); }
@@ -208,7 +234,7 @@ dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
   .intro { display: grid; grid-template-columns: 57% 43%; align-items: center; }
   .headline { display: contents; }
   .headline .eyebrow { display: none; }
-  .headline h1 { margin: 0; font-size: min(8.65vw, 2.55rem); }
+  .headline h1 { margin: 0; font-size: min(8.15vw, 2.55rem); }
   .lead { grid-column: 1 / -1; grid-row: 2; max-width: none; font-size: 1rem; margin: .6rem 0 0; line-height: 1.43; }
   .intro .art { width: 107%; margin: 0 0 0 -5%; }
   .signup { padding: 1.25rem; }
@@ -231,9 +257,12 @@ dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
   .task, .milestone { padding: 1.12rem; border-radius: 19px; }
   .task h1, .milestone h1 { font-size: 1.68rem; }
   .question > p { font-size: 1rem; }
-  .sample, .practice, .reply, .good, .hint { padding: .85rem; }
-  .practice #send { width: 100%; }
-  .practice .bubble { margin-left: 0; }
+  .sample, .good, .hint { padding: .85rem; }
+  .bill { padding: .53rem .62rem; font-size: .92rem; }
+  .case-top { gap: 0 .55rem; }
+  .case-top, #case-total { padding: .58rem .65rem; }
+  .bill .hold { font-size: .8rem; }
+  .bill span:first-child { min-width: 5rem; }
   dialog { padding: 1.14rem; }
   .row.progress-title, .status-line { flex-wrap: wrap; }
   footer.wrap { width: 94%; }
