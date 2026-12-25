@@ -85,8 +85,8 @@ footer button { font-size: .86rem; font-weight: 550; color: var(--muted); }
 .signup h2 { font-size: clamp(1.66rem, 2.6vw, 2.05rem); }
 .signup .save-info { margin: 1rem 0 0; color: var(--muted); text-align: center; font-size: .86rem; }
 .save-info .icon { color: var(--teal); }
-.signup label, .practice label { display: block; margin: 1.12rem 0 .38rem; font-weight: 650; font-size: .95rem; }
-input:not([type=checkbox], [type=radio]) {
+.signup label, #exercise label { display: block; margin: 1.12rem 0 .38rem; font-weight: 650; font-size: .95rem; }
+input:not([type=range]) {
   width: 100%; min-height: 3.1rem; border: 1.5px solid #99ada7; border-radius: 12px;
   background: #fff; color: var(--ink); padding: .72rem .9rem;
 }
@@ -148,20 +148,24 @@ progress::-moz-progress-bar { background: var(--teal); border-radius: 12px; }
 .hint strong { color: #84410e; }
 .good { background: var(--mint); }
 .copy { font-size: .94rem; min-height: 48px; margin-block: .8rem .25rem; padding: .5rem 1rem; }
-fieldset { padding: 0; min-width: 0; border: none; margin: 1.15rem 0; }
-legend { font-weight: 650; padding: 0; margin-bottom: .5rem; }
-.option {
-  display: flex; justify-content: flex-start; align-items: center; gap: .75rem; width: 100%; padding: .88rem 1rem;
-  text-align: left; font-size: 1rem; line-height: 1.44; font-weight: 500; border-radius: 13px;
-  min-height: 3.2rem; background: white; border: 1.5px solid #a2b5af; color: var(--ink);
+.launch {
+  display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .8rem;
+  border-radius: 14px; background: var(--mint); margin-top: .8rem; min-height: 3rem;
 }
-label.option { cursor: pointer; }
-.option + .option { margin-top: .6rem; }
-.option .icon { margin-left: auto; color: var(--teal); }
-.option:not(:disabled):hover, label.option:hover { text-decoration: none; border-color: var(--teal); background: #f4f9f6; }
-.option:has(:checked), .option.correct { background: var(--mint); border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); }
-.option.wrong { border-color: #bd7a2a; background: #fff5e1; }
-.option input { margin: 0; flex: none; width: 1.32rem; height: 1.32rem; accent-color: var(--teal); }
+.return { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.return small { margin: .5rem 0 1rem; }
+.slider { margin: .7rem 0; }
+.slider input { flex: 1; min-width: 0; height: 48px; accent-color: var(--teal); cursor: pointer; }
+.slider button { font-size: 1.45rem; width: 50px; height: 50px; background: var(--mint); flex: none; }
+.slider button:disabled { color: #637572; background: #f2f3f0; }
+#amount { color: var(--teal); font-size: 1.2rem; }
+#result { margin: 0; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+#correction { margin-bottom: 1rem; }
+#take, #put { margin-top: .9rem; }
+#pasted { margin-top: .8rem; }
+.phrases button { display: inline; text-align: left; margin: .25rem 0; padding: .45rem .63rem; border: 1px solid #7b9e91; }
+.phrases button[aria-pressed=true] { background: #fff2e1; color: #813218; text-decoration: line-through 2px; }
+.milestone details { text-align: left; border-bottom: 1px solid var(--line); }
 #save { margin: .9rem 0; font-size: .92rem; color: var(--teal); font-weight: 600; }
 #next, #feedback, #save { scroll-margin-bottom: 1.4rem; }
 #previous { margin-top: .7rem; }
@@ -183,7 +187,7 @@ summary { padding: .66rem 0; }
 details .copy { margin-top: 0; }
 .instructions { padding-left: 1.3rem; }
 .instructions li { margin-bottom: .6rem; }
-dialog, .option, .milestone, .task, .switch { overflow-wrap: anywhere; }
+dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
 @media (max-width: 920px) {
   .welcome { gap: 4vw; width: 93%; grid-template-columns: 1fr 1.1fr; }
   .headline { padding: 0; }
@@ -227,7 +231,7 @@ dialog, .option, .milestone, .task, .switch { overflow-wrap: anywhere; }
   .task, .milestone { padding: 1.12rem; border-radius: 19px; }
   .task h1, .milestone h1 { font-size: 1.68rem; }
   .question > p { font-size: 1rem; }
-  .sample, .practice, .reply, .good, .hint, .option { padding: .85rem; }
+  .sample, .practice, .reply, .good, .hint { padding: .85rem; }
   .practice #send { width: 100%; }
   .practice .bubble { margin-left: 0; }
   dialog { padding: 1.14rem; }
@@ -243,7 +247,7 @@ dialog, .option, .milestone, .task, .switch { overflow-wrap: anywhere; }
   .signup, .task, .milestone { padding: 1rem; }
   .signup h2 { font-size: 1.48rem; }
   .signup .switch { font-size: .9rem; }
-  input:not([type=checkbox], [type=radio]) { padding-inline: .6rem; }
+  input:not([type=range]) { padding-inline: .6rem; }
   .pass #password { padding-right: 3.65rem; }
   .signup input { font-size: .9rem; }
   .status-line { gap: .1rem; }

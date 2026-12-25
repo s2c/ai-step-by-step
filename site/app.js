@@ -8,6 +8,7 @@ const stepsPerLesson = 4;
 const total = lessons.length * stepsPerLesson;
 const key = 'pathshala.v1.';
 let learner;
+let notes = {};
 let pending = false;
 let view = 0;
 let reading;
@@ -134,27 +135,33 @@ function help() {
     ? `<p>Tap the green button to continue. Do one small task at a time. A hint means you can try again. There is no timer or mark.</p>
        <p>Wait for “Saved” before leaving. Tap <b>Lessons</b> to see your progress or repeat a completed lesson.</p>
        <p>Tap <b>Listen</b> to hear a step if your device supports it. Tap <b>A+</b> to enlarge the text.</p>`
-    : `<p><b>First visit:</b> pick a username you will remember. Make a new password of at least 10 characters. Tap <b>Create account</b>.</p>
+    : `<p><b>First visit:</b> choose a username and a new password of at least 6 characters. It can be just 6 digits. Tap <b>Create account</b>.</p>
        <p><b>Returning:</b> tap <b>Sign in</b> and use the same details on your phone or computer. If you see a lesson list, you are already signed in.</p>
        <p>Keep your details safe. There is no email or password reset. Never reuse your banking password.</p>`}
-    <p>Examples are fictional. You do not need a separate AI account to finish. For the optional real chat, use only made-up information.</p>`);
+    <p>Start with a practice chat. From lesson 2, you’ll use ChatGPT and later Google Alerts. These use their own accounts. A scheduled task needs an account with scheduling available.</p>
+    <p>Tap <b>Copy message</b>, open the named tool, touch and hold its message box, then tap <b>Paste</b>. Return here with your browser tabs or recent apps.</p>
+    <p>Use fictional examples. Your working text stays on this page unless you copy it elsewhere. The course saves completed steps, not your notes or external tool activity.</p>`);
 }
 
 $('#privacy').onclick = () => popup('Your privacy', `
   <p>Choose a nickname, not an email, PAN or client name. The course stores your username, a salted password hash, sign-in records and completed step count in Azure in India.</p>
-  <p>Practice text and answer choices are not sent to our server. Only the step number is sent when you finish a task. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
+  <p>Practice text and working notes are not sent to our server. Only the step number is sent when you finish a task. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
   <p>GitHub Pages and Azure may process connection information. Your phone’s voice features and external sites such as ChatGPT have their own privacy settings. Never practise with confidential information.</p>`);
 
 $('#sources').onclick = () => popup('Course notes & sources', `
-  <p>Reviewed 24 December 2026. Independent practice material, not an ICAI programme, CPE credit or tax advice. Product screens and rules can change.</p>
-  <h3>Professional practice</h3>
-  <p>The ICAI Code of Ethics, 13th edition, generally applies from 1 April 2026. See Volume II, especially sections 110–114 and 120, for integrity, objectivity, competence and due care, confidentiality and professional judgement. Our fictional-data rule is a practice safeguard, not a quotation from the Code.</p>
-  <p>${link('https://ethics.icai.org/notice/revised-code-of-ethics-13th-edition-2026', 'ICAI: Code and effective dates')}</p>
-  <p>${link('https://cajournal.icai.org/article-details/ethics-in-the-age-of-intelligent-technology-indias-leadership-and-a-global-public-interest-imperative', 'ICAI journal: technology and ethics')}</p>
+  <p>Reviewed 24 December 2026. These are fictional business examples, not tax advice. Product screens and rules can change.</p>
+  <h3>Using AI at work</h3>
+  <p>Start with a task from your prompt book. Tell the assistant who will read the result and how you want it laid out. Follow up with “Make it shorter” or “Show me the figures behind that total”.</p>
+  <p>Use made-up details for practice. Check dates and amounts against the original records before sending a message.</p>
   <p>${link('https://taxinformation.cbic.gov.in/', 'CBIC: official GST notifications')}</p>
   <h3>Using chat and voice</h3>
+  <p>${link('https://chatgpt.com/download/', 'Official ChatGPT apps')}</p>
   <p>${link('https://help.openai.com/en/articles/12677804-what-is-chatgpt-faq', 'OpenAI: starting a chat')}</p>
   <p>${link('https://help.openai.com/en/articles/8313428-does-chatgpt-tell-the-truth', 'OpenAI: checking answers')}</p>
+  <p>${link('https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt', 'OpenAI: web search and sources')}</p>
+  <p>${link('https://support.google.com/websearch/answer/4815696?hl=en', 'Google: create and edit alerts')}</p>
+  <p>${link('https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt', 'OpenAI: scheduled tasks')}</p>
+  <p>${link('https://support.google.com/gemini/answer/17094710?hl=en-IN', 'Google: schedules in Gemini')}</p>
   <p>${link('https://support.google.com/gboard/answer/2781851?hl=en', 'Google: voice typing')}</p>
   <p>${link('https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/ios', 'Apple: dictation')}</p>`);
 
@@ -181,6 +188,7 @@ function account() {
 function signOut(message = '') {
   token = null;
   learner = null;
+  notes = {};
   setPref('access', null);
   history.replaceState(null, '');
   auth(false, message);
@@ -193,7 +201,7 @@ function auth(create, message = '') {
       <div class="headline">
         <p class="eyebrow">For chartered accountants</p>
         <h1>Learn AI, <br><em>step by step.</em></h1>
-        <p class="lead">From your first question to checking a ledger, in 12 short, hands-on lessons.</p>
+        <p class="lead">Try real AI tools, test business ideas and set up a weekly briefing in 12 hands-on lessons.</p>
       </div>${art}
     </section>
     <section class="paper signup" aria-labelledby="entry">
@@ -203,9 +211,9 @@ function auth(create, message = '') {
         <label for="name">Username</label>
         <input id="name" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" placeholder="${create ? 'Choose a name, no spaces' : 'Enter your username'}" required>
         <label for="password">Password</label>
-        <div class="pass"><input id="password" name="password" type="password" autocomplete="${create ? 'new' : 'current'}-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="128" placeholder="${create ? 'At least 10 characters' : 'Enter your password'}" required>
+        <div class="pass"><input id="password" name="password" type="password" autocomplete="${create ? 'new' : 'current'}-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="128" placeholder="${create ? 'At least 6 characters' : 'Enter your password'}" required>
           <button type="button" id="show" aria-label="Show password">Show</button></div>
-        ${create ? '<small>Keep your password safe. There’s no email reset.</small>' : ''}
+        ${create ? '<small>Just 6 digits is fine. Use a new password you’ll remember.</small>' : ''}
         <p role="alert" id="error"></p>
         <button class="primary wide" id="submit">${action} ${icon('right')}</button>
       </form>
@@ -229,8 +237,8 @@ function auth(create, message = '') {
       $('#error').textContent = 'Use 3 to 24 letters, numbers or underscores for your username. No spaces.';
       return $('#name').focus();
     }
-    if (password.trim().length < 10) {
-      $('#error').textContent = 'Use at least 10 characters for your password. Try three unrelated words.';
+    if (password.trim().length < 6) {
+      $('#error').textContent = 'Use at least 6 characters. Six digits are enough.';
       return $('#password').focus();
     }
     pending = true;
@@ -263,7 +271,7 @@ function home() {
     <div class="hero">
       <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % 4 + 1} of 4`}</p>
         <h1>${headline}</h1>
-        <p>${finished ? 'You can now practise with a real assistant or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'Start with a single tap. No typing needed for this lesson.'}</p>
+        <p>${finished ? 'Choose a business task from your prompt book or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'Start with a single tap. No typing needed for this lesson.'}</p>
         <button class="primary" id="resume">${cta} ${icon('right')}</button>
       </div>${art}
     </div>
@@ -288,8 +296,8 @@ function home() {
   });
 }
 
-function copyButton() {
-  return `<button class="copy secondary">${icon('copy')} Copy message</button><small role="status"></small>`;
+function copyButton(label = 'Copy message') {
+  return `<button class="copy secondary">${icon('copy')} ${label}</button><small role="status"></small>`;
 }
 function wireCopy(container) {
   container.querySelectorAll('.copy').forEach(button => {
@@ -306,45 +314,109 @@ function wireCopy(container) {
   });
 }
 
+function recipe([label, text]) {
+  return `<details><summary>${label}</summary><p>${text}</p>${copyButton()}</details>`;
+}
+
 function guide() {
-  popup('Your prompt book', `<p>Tap a task, then copy the message. Replace words in [brackets] before sending. Use only made-up or public information.</p>
-    ${recipes.map(([label, text]) => `<details><summary>${label}</summary><p>${text}</p>${copyButton()}</details>`).join('')}
-    <p>${link('https://chatgpt.com/', 'Open ChatGPT')}</p>
+  popup('Your business prompt book', `<p>Tap a task and copy the example into an AI chat. Try it as written first. Then change the details to suit your business, leaving out client identifiers.</p>
+    ${recipes.map(recipe).join('')}
+    <p>${link(chat[1], 'Open ChatGPT')}</p>
+    <p>${link(alerts[1], 'Open Google Alerts')}</p>
     <p><strong>Before using a reply:</strong> check the original, recalculate figures and review anything you send.</p>`);
   wireCopy(modal);
 }
 
+function toolHelp(mode) {
+  if (mode === 'install') return `<details><summary>Prefer an app?</summary>
+    <p>Use the official ChatGPT app by OpenAI. Tap Install on ${link('https://play.google.com/store/apps/details?id=com.openai.chatgpt', 'Android')} or Get on ${link('https://apps.apple.com/app/chatgpt/id6448311069', 'iPhone')}. Open it and sign in. The web version works too.</p></details>`;
+  if (mode === 'schedule' || mode === 'manage') return `<details><summary>${mode === 'schedule' ? 'No Scheduled option? Try Gemini' : 'Using Gemini instead?'}</summary>
+    <p>Use only one service. ${link('https://gemini.google.com/', 'Open Gemini')} with a personal Google account. Tasks require Gemini History to be on and may not be available for every account.</p>
+    ${mode === 'schedule' ? '<p>Tap <b>Task</b> near the message box. Paste the same request, select a weekly daytime window if prompted, and submit. Look for the saved schedule.</p>' : ''}
+    <p>In a browser, open Gemini’s menu → <b>Scheduled</b>. Find the active task. Check or edit the timing. Look under the three dots for <b>Run now</b> to test it, or pause it there.</p>
+    <p>If neither tool offers scheduling, use the weekly Google Alert you created in lesson 9. The email is automatic, but you will run the AI brief yourself.</p>
+    <button id="manual" class="secondary wide">Use my weekly alert instead</button></details>`;
+  return '';
+}
+
+const observations = {
+  idea: ['What idea will you test?', 'A few words from the answer'],
+  guess: ['What did ChatGPT actually say?', 'Weekday or Not stated'],
+  source: ['Public notice title or link', 'Paste or type what you opened'],
+  schedule: ['Name shown in the saved task', 'Read it from the task list'],
+  manage: ['When does it run next?', 'Day and time window'],
+  manual: ['Topic shown under My Alerts', 'Your saved alert topic'],
+  frequency: ['How often is it set to run?', 'Read the frequency in Google Alerts']
+};
+
+function manualBrief(mode) {
+  const setup = mode === 'schedule';
+  return live(setup ? 'Use a weekly email instead' : 'Check your email alert',
+    'This alternative sends matching links automatically. It does not run ChatGPT for you.', setup ? briefing : '',
+    setup ? ['Copy this briefing request into a note on your phone.', 'Open Google Alerts. Find your topic from lesson 9 and check that it is still listed.']
+      : ['Open Google Alerts. Tap the pencil beside your topic. Confirm At most once a week and the email address. Save any changes.',
+         'When a matching email arrives, open the article. Run your saved request in ChatGPT and check the links.'],
+    setup ? 'I saved my request' : 'I checked my alert', 'Only the news alert is automated. To stop it, use the bin beside the alert in Google Alerts.',
+    alerts, setup ? 'manual' : 'frequency');
+}
+
 function exercise(s) {
-  const sample = s.sample ? `<div class="sample"><strong>${s.sample[0]}</strong><p>${s.sample[1]}</p></div>` : '';
   if (s.kind === 'send' || s.kind === 'type') {
     return `<div class="practice"><div class="tag">${icon('chat')} Practice chat · Sample replies</div>
-      ${s.kind === 'type' ? `<label for="typing">Your message</label><input id="typing" autocomplete="off" maxlength="40" placeholder="Type tea here"><button id="fill">Use the example</button>` : `<div class="bubble">${s.prompt}</div>`}
+      ${s.kind === 'type' ? `<label for="typing">Your message</label><input id="typing" autocomplete="off" maxlength="40" placeholder="Type ${s.prompt} here"><button id="fill">Use the example</button>` : `<div class="bubble">${s.prompt}</div>`}
       <button class="primary" id="send">Send ${icon('right')}</button></div>`;
   }
   if (s.kind === 'live') {
-    return `<div class="sample"><strong>Message to try</strong><p>${s.prompt}</p>${copyButton()}</div>
-      <ol class="instructions"><li>Tap ${link('https://chatgpt.com/', 'Open ChatGPT')}. It opens a separate page.</li>
-      <li>Tap the message box. Type the message, or touch and hold, then tap <b>Paste</b>. Tap the send arrow.</li>
-      <li>Read the reply. Close the chat page or reopen this course, then tap below.</li></ol>
-      <button class="primary wide" id="tried">I tried it ${icon('tick')}</button>
-      <button class="secondary wide" id="sample">Practise here instead</button>`;
+    const [tool, url] = s.tool;
+    const observation = observations[s.help];
+    return `<div class="tag">${icon('open')} Real task · ${tool}</div>
+      ${s.prompt ? `<div class="sample"><strong>${s.tool === alerts ? 'Topic to follow' : 'Your message'}</strong><p id="live-text"></p>${copyButton()}</div>` : ''}
+      <a class="launch" href="${url}" target="_blank" rel="noopener noreferrer">Open ${tool} ${icon('open')}</a>
+      <ol class="instructions">${s.instructions.map(item => `<li>${item}</li>`).join('')}</ol>
+      ${toolHelp(s.help)}
+      <div class="return"><strong>Back in the course</strong>
+      ${observation ? `<label for="observed">${observation[0]}</label><input id="observed" autocomplete="off" maxlength="350" placeholder="${observation[1]}">` : ''}
+      <small>Confirm what you did. The course cannot see your ${tool} activity.</small>
+      <button class="primary wide" id="tried">${s.confirm} ${icon('tick')}</button></div>`;
   }
-  if (s.kind === 'build') {
-    return s.rows.map(([label, ...items], i) => `<fieldset><legend>${i + 1}. ${label}</legend>
-      ${items.map(text => `<label class="option"><input type="radio" name="row${i}"><span>${text}</span></label>`).join('')}</fieldset>`).join('') +
-      `<div class="sample"><strong>Your prompt</strong><p id="built" aria-live="polite">Choose an option above.</p>${copyButton()}</div><button id="check" class="primary wide">Finish my prompt ${icon('right')}</button>`;
+  if (s.kind === 'write') {
+    return `<label for="entry-text">${s.label}</label><input id="entry-text" maxlength="180" placeholder="Type or use your keyboard mic" autocomplete="off">
+      <button id="fill">Use example: ${s.example}</button>
+      <div class="sample"><strong>Your working draft</strong><p id="built">Your words will appear here.</p>${copyButton()}</div>
+      <button id="check" class="primary wide">Use my draft ${icon('right')}</button>`;
   }
-  const multi = s.kind === 'pick';
-  return `${sample}<fieldset><legend>${multi ? 'Select all that apply' : 'Tap one answer'}</legend>
-    ${s.choices.map((text, i) => multi
-      ? `<label class="option"><input type="checkbox" value="${i}"><span>${text}</span></label>`
-      : `<button class="option" data-answer="${i}"><span>${text}</span>${icon('next')}</button>`).join('')}</fieldset>
-    ${multi ? '<button id="check" class="primary wide">Check my answer</button>' : ''}`;
+  if (s.kind === 'repair') {
+    return `<div class="sample"><strong>Original information</strong><p>${s.source}</p></div>
+      <label for="correction">${s.label}</label>
+      <input id="correction" ${s.numeric ? 'inputmode="numeric"' : ''} autocomplete="off" maxlength="80" value="${s.start}">
+      <button class="primary wide" id="check">Check my correction</button>`;
+  }
+  if (s.kind === 'lab') {
+    const [min, max, initial, step] = s.range;
+    return `<div class="experiment"><div class="tag">${icon('calc')} Working example · Updates as you move</div>
+      <label for="range">${s.label}: <output id="amount" for="range">${initial}</output></label>
+      <div class="row slider"><button id="minus" aria-label="Decrease">−</button>
+      <input type="range" id="range" min="${min}" max="${max}" value="${initial}" step="${step}">
+      <button id="plus" aria-label="Increase">+</button></div>
+      <div class="sample"><p id="result" aria-live="polite"></p></div></div>
+      <button class="primary wide" id="check">Check the result</button>`;
+  }
+  if (s.kind === 'trim') {
+    return `<div class="phrases">${s.phrases.map(phrase => `<button aria-pressed="false">${phrase}</button>`).join(' ')}</div>
+      <div class="sample"><strong>Your revised message</strong><p id="revised" aria-live="polite"></p></div>
+      <button class="primary wide" id="check">Check the draft</button>`;
+  }
+  if (s.kind === 'paste') {
+    return `<div class="sample"><strong>Draft</strong><p id="draft"></p><button id="take" class="secondary">Copy draft</button></div>
+      <div class="practice"><div class="tag">${icon('chat')} Practice chat · Nothing is sent</div><p id="pasted" aria-live="polite">Your message will appear here.</p>
+      <button id="put" class="primary wide">Paste into practice chat</button></div>`;
+  }
+  throw new Error('Unsupported course activity: ' + s.kind);
 }
 
 function listen() {
   if (reading) return stopReading();
-  const text = [...main.querySelectorAll('h1,.question p,.bubble,.question label,.question legend,button.option span,.sample strong,li,#feedback p')];
+  const text = [...main.querySelectorAll('h1,.question p,.bubble,.question label,.phrases button,.sample strong,li,#feedback p')];
   const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.innerText))].join('. '));
   reading = speech;
   speech.lang = 'en-IN';
@@ -364,7 +436,8 @@ function openStep(index) {
   if (history.state?.home) history.pushState({ lesson: true }, '');
   const lesson = lessons[Math.floor(index / 4)];
   const pos = index % 4;
-  const s = lesson.steps[pos];
+  const original = lesson.steps[pos];
+  const s = notes.manualBrief && ['schedule', 'manage'].includes(original.help) ? manualBrief(original.help) : original;
   const review = index < learner.completed;
   page(`<div class="study wrap">
     <div class="row top"><button id="back">${icon('left')} Lessons</button>
@@ -395,13 +468,14 @@ function openStep(index) {
     $('#feedback').innerHTML = `<div class="hint"><strong>Try again</strong><p>${text}</p></div>`;
     reveal($('#feedback'));
   }
-  async function finish(reply = '') {
+  async function finish(reply = '', feedback = s.good) {
     if (solved) return;
     solved = true;
     stopReading();
     $('#exercise').querySelectorAll('button:not(.copy),input').forEach(el => { el.disabled = true; });
     $('#feedback').innerHTML = `${reply ? `<div class="reply"><strong>${icon('star')} Sample reply</strong><p>${reply}</p></div>` : ''}
-      <div class="good"><strong>${icon('tick')} ${s.kind === 'choice' || s.kind === 'pick' ? 'That’s right' : 'Well done'}</strong><p>${s.good}</p></div>`;
+      <div class="good"><strong>${icon('tick')} ${s.kind === 'repair' || s.kind === 'trim' ? 'What the AI missed' : 'Step complete'}</strong><p></p></div>`;
+    $('#feedback .good p').textContent = feedback;
     await save();
   }
   async function save() {
@@ -433,44 +507,106 @@ function openStep(index) {
     reveal($('#next'));
   }
   wireCopy(main);
-  if (s.kind === 'choice') {
-    main.querySelectorAll('[data-answer]').forEach(button => {
-      button.onclick = () => {
-        main.querySelectorAll('.option').forEach(b => b.classList.remove('wrong'));
-        if (Number(button.dataset.answer) !== s.answer) {
-          button.classList.add('wrong');
-          return hint(s.hint);
-        }
-        button.classList.add('correct');
-        finish();
-      };
-    });
-  } else if (s.kind === 'pick') {
-    $('#check').onclick = () => {
-      const selected = [...main.querySelectorAll('input:checked')].map(el => Number(el.value));
-      if (selected.length === s.right.length && s.right.every(i => selected.includes(i))) finish();
-      else hint(s.hint);
-    };
-  } else if (s.kind === 'build') {
-    const selected = () => [...main.querySelectorAll('input:checked')];
-    $('.copy').hidden = true;
-    $('#exercise').onchange = () => {
-      $('#built').textContent = selected().map(el => el.nextElementSibling.innerText).join(' ');
-      $('.copy').hidden = selected().length !== s.rows.length;
+  if (s.kind === 'lab') {
+    const range = $('#range');
+    const update = () => {
+      const n = range.valueAsNumber;
+      $('#amount').textContent = n.toLocaleString('en-IN');
+      $('#minus').disabled = n <= Number(range.min);
+      $('#plus').disabled = n >= Number(range.max);
+      $('#result').textContent = s.calculate(n);
       $('#feedback').replaceChildren();
     };
+    range.oninput = update;
+    $('#minus').onclick = () => { range.stepDown(); update(); };
+    $('#plus').onclick = () => { range.stepUp(); update(); };
+    update();
     $('#check').onclick = () => {
-      if (selected().length === s.rows.length) finish();
-      else hint('Choose one option under each heading to complete your message.');
+      if (!s.target(range.valueAsNumber)) return hint(s.hint);
+      if (s.carry) notes[s.carry] = $('#result').textContent;
+      finish();
+    };
+  } else if (s.kind === 'repair') {
+    const input = $('#correction');
+    input.onfocus = () => input.select();
+    $('#check').onclick = () => {
+      const value = input.value.trim();
+      if (!s.accept(s.numeric ? value.replace(/[₹, ]/g, '') : value)) return hint(s.hint);
+      finish();
+    };
+  } else if (s.kind === 'write') {
+    const field = $('#entry-text');
+    $('.copy').hidden = true;
+    const update = () => {
+      const value = field.value.trim();
+      $('#built').textContent = value ? s.compose(value, notes) : 'Your words will appear here.';
+      $('.copy').hidden = !value;
+      $('.copy').innerHTML = `${icon('copy')} Copy message`;
+      $('.copy').nextElementSibling.textContent = '';
+      $('#feedback').replaceChildren();
+    };
+    field.oninput = update;
+    $('#fill').onclick = () => { field.value = s.example; update(); };
+    $('#check').onclick = () => {
+      if (!field.value.trim()) return hint('Enter a few words, or tap Use example.');
+      if (s.carry) notes[s.carry] = $('#built').textContent;
+      finish();
+    };
+  } else if (s.kind === 'trim') {
+    const phrases = [...main.querySelectorAll('.phrases button')];
+    const kept = () => phrases.filter(b => b.getAttribute('aria-pressed') === 'false').map(b => b.textContent);
+    const update = () => {
+      $('#revised').textContent = kept().join(' ') + '.';
+      $('#feedback').replaceChildren();
+    };
+    phrases.forEach(b => {
+      b.onclick = () => {
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        update();
+      };
+    });
+    update();
+    $('#check').onclick = () => {
+      if (kept().join(' ') !== s.phrases.slice(0, 2).join(' ')) return hint('Keep the request for the register. Remove the deadline and the penalty.');
+      finish();
+    };
+  } else if (s.kind === 'paste') {
+    $('#draft').textContent = notes.call || callDraft(5);
+    let draft;
+    $('#take').onclick = () => {
+      draft = $('#draft').textContent;
+      $('#take').textContent = 'Copied in practice';
+      $('#feedback').replaceChildren();
+    };
+    $('#put').onclick = () => {
+      if (!draft) return hint('Tap Copy draft above first. Then try Paste.');
+      $('#pasted').textContent = draft;
+      finish();
     };
   } else if (s.kind === 'live') {
-    $('#tried').onclick = () => finish();
-    $('#sample').onclick = () => finish(s.reply);
+    if (s.prompt) $('#live-text').textContent = typeof s.prompt === 'function' ? s.prompt(notes) : s.prompt;
+    if ($('#manual')) $('#manual').onclick = () => { notes.manualBrief = true; openStep(index); };
+    $('#tried').onclick = () => {
+      const field = $('#observed');
+      if (field) {
+        if (!field.value.trim()) return hint('Enter what you found in the tool. You can speak using your keyboard microphone.');
+        notes[s.help] = field.value.trim();
+        if (s.help === 'guess') {
+          const answer = notes.guess.toLowerCase().replace(/[.!?]$/, '');
+          if (!/^(not stated|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/.test(answer)) {
+            return hint('Enter only the weekday, or type “Not stated” if the reply said the date was missing.');
+          }
+          const result = answer === 'not stated' ? 'This time AI spotted the missing date.' : 'That weekday was not promised by Dev. You caught an unsupported claim.';
+          return finish('', `${result} ${s.good}`);
+        }
+      }
+      finish();
+    };
   } else {
     if ($('#fill')) $('#fill').onclick = () => { $('#typing').value = s.prompt; };
     $('#send').onclick = () => {
-      if (s.kind === 'type' && !/^tea[.!?]?$/i.test($('#typing').value.trim())) {
-        return hint('For this practice, enter just the word “tea”, or tap Use the example.');
+      if (s.kind === 'type' && $('#typing').value.trim().toLowerCase().replace(/[.!?]$/, '') !== s.prompt) {
+        return hint(`For this practice, enter just the word “${s.prompt}”, or tap Use the example.`);
       }
       finish(s.reply);
     };
@@ -483,13 +619,15 @@ function milestone(index, review) {
   page(`<div class="study wrap"><section class="paper milestone">
     ${badge('award')}<p class="eyebrow">${review ? 'Review complete' : `Lesson ${number} of 12 complete`}</p>
     <h1>${final ? 'You’ve completed the course!' : lessons[number - 1].name}</h1>
-    <p>${lessons[number - 1].skill}</p>
+    <p>${number === 11 && notes.manualBrief ? 'You can use an automatic email alert to start a manual AI briefing.' : lessons[number - 1].skill}</p>
     <progress max="${total}" value="${learner.completed}" aria-label="Overall progress"></progress>
     <p class="saved">${icon('tick')} ${learner.completed} of ${total} steps saved</p>
-    ${final ? '<p>Keep your prompt book handy. Try one everyday task, then check the result yourself.</p>' : `<p>Up next: <strong>${lessons[number].name}</strong></p>`}
+    ${recipe(recipes[number - 1])}
+    ${final ? '<p>Keep your prompt book handy for your next client call or business review.</p>' : `<p>Up next: <strong>${lessons[number].name}</strong></p>`}
     <button class="primary wide" id="more">${final ? 'Open my prompt book' : `Start lesson ${number + 1}`} ${icon('right')}</button>
     <button id="back">Back to lessons</button>
   </section></div>`);
+  wireCopy(main);
   $('#back').onclick = home;
   $('#more').onclick = final ? guide : () => openStep(index + 1);
 }

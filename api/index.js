@@ -65,8 +65,8 @@ function active(row) {
 
 async function enter(action, { name, password }) {
   if (typeof name !== 'string' || !/^[a-zA-Z0-9_]{3,24}$/.test(name) ||
-      typeof password !== 'string' || password.trim().length < 10 || password.length > 128) {
-    throw new Notice(400, 'Use a username of 3–24 letters, numbers or underscores and a password of 10–128 characters.');
+      typeof password !== 'string' || password.trim().length < 6 || password.length > 128) {
+    throw new Notice(400, 'Use a username of 3–24 letters, numbers or underscores and a password of 6–128 characters.');
   }
   const id = hash(name.toLowerCase());
   const token = secret();
