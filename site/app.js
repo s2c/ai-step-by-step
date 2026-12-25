@@ -137,7 +137,7 @@ function listen() {
     speech.onerror = () => {
       if (reading !== pieces) return;
       stopReading();
-      $('#audio-note').textContent = 'Sound is not available on this device. Tap A+ for larger text.';
+      $('#audio-note').textContent = forDevice('Sound is not available on this device. Tap A+ for larger text.');
     };
     return speech;
   });
@@ -197,7 +197,7 @@ function openCoach(lesson) {
       $('#answer').textContent = previous.answer;
     }
     $('#ask-label').textContent = previous ? 'Ask a follow-up' : 'Ask in your own words';
-    input.placeholder = 'Type, or tap the mic on your keyboard and speak';
+    input.placeholder = speakOrType;
     input.value = session.input;
     input.readOnly = !!session.busy;
     submit.disabled = $('#fresh').disabled = !!session.busy;
@@ -240,7 +240,7 @@ function openCoach(lesson) {
 }
 
 function help() {
-  popup('How to use this course', `${learner
+  popup('How to use this course', forDevice(`${learner
     ? `<p>Tap the green button to go on. You write, AI answers, then you say what you noticed. There is no timer and there are no marks.</p>
        <p>When you explain something, AI reads your answer and tells you what is missing. Change your answer and try again. After two tries you can keep your answer and go on.</p>
        <p>Tap <b>Need a hint?</b> if you are stuck. The hint is about a different subject, so you still write your own words.</p>
@@ -248,21 +248,21 @@ function help() {
        <p>Tap <b>Listen</b> to hear the page. Tap <b>A+</b> for larger text.</p>
        <h3>If AI does not answer</h3>
        <p>Wait a minute and try again. You can also send your message in ChatGPT and paste the reply, or skip that part for now.</p>
-       <h3>AI coach, My notebook and My shortcuts</h3>
-       <p>The <b>AI coach</b> answers questions about the lesson. <b>My notebook</b> keeps the note you write at the end of each lesson. <b>My shortcuts</b> keeps jobs you repeat, so you only add the new details each time.</p>`
+       <h3>AI coach, My notebook and My routines</h3>
+       <p>The <b>AI coach</b> answers questions about the lesson. <b>My notebook</b> keeps one note from each lesson, in your own words. <b>My routines</b> keeps jobs you repeat, so you only add the new details each time.</p>`
     : `<p><b>First visit:</b> choose a username and a new password. Six digits are enough. Tap <b>Create account</b>.</p>
        <p><b>Coming back:</b> tap <b>Sign in</b> and use the same details, on your phone or a computer.</p>
        <p>Write your details down. There is no email here, so a lost password cannot be reset. Do not use your banking password.</p>`}
-    <p>ChatGPT, Gemini, Google Sheets and Google Alerts use their own accounts. Your course password does not work there.</p>`);
+    <p>ChatGPT, Gemini, Google Sheets and Google Alerts use their own accounts. Your course password does not work there.</p>`));
 }
 
 $('#privacy').onclick = () => popup('Your privacy', `
   <h3>Saved in your course account</h3>
-  <p>Your username, a scrambled form of your password, your sign-ins, the number of steps you have finished, your notebook and your shortcuts. They are stored in Azure in India. Choose a nickname, not your email or PAN.</p>
+  <p>Your username, a scrambled form of your password, your sign-ins, the number of steps you have finished, your notebook and your routines. They are stored in Azure in India. Choose a nickname, not your email or PAN.</p>
   <h3>Saved only on this device</h3>
   <p>What you write in each step and the replies. They are removed from this device when you sign out.</p>
   <h3>Sent to AI</h3>
-  <p>Your messages, photos, explanations and shortcut runs go to Azure OpenAI to get a reply. It may process them outside India. This course does not keep the photos or the chats. Microsoft may keep some for a short time to check for misuse. ${link('https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/openai/data-privacy', 'Microsoft’s data policy')}</p>
+  <p>Your messages, photos, explanations and routine runs go to Azure OpenAI to get a reply. It may process them outside India. This course does not keep the photos or the chats. Microsoft may keep some for a short time to check for misuse. ${link('https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/openai/data-privacy', 'Microsoft’s data policy')}</p>
   <p>Leave out names, account numbers, PAN, Aadhaar and client details.</p>
   <h3>Other services</h3>
   <p>GitHub and Azure can see ordinary connection details. ChatGPT, Google and your phone’s voice typing have their own privacy settings.</p>`);
@@ -291,7 +291,7 @@ $('#sources').onclick = () => popup('Course notes & sources', `
 function account() {
   popup('Your account', `<p>Signed in as <strong>${learner.name}</strong></p>
     <p>${learner.completed} of ${total} steps saved. Use the same username and password on your other device.</p>
-    <p>Signing out removes your practice chats from this device. Your steps, notebook and shortcuts stay in your account.</p>
+    <p>Signing out removes your practice chats from this device. Your steps, notebook and routines stay in your account.</p>
     <button class="secondary wide" id="out">Sign out</button><p id="logout-error" role="alert"></p>`);
   $('#out').onclick = async event => {
     const button = event.currentTarget;
@@ -401,24 +401,24 @@ function home() {
   const step = finished ? null : lessons[n].steps[count % stepsPerLesson];
   page(`<section class="dashboard wrap">
     <div class="hero">
-      <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % stepsPerLesson + 1} of 4`}</p>
+      <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} · Step ${count % stepsPerLesson + 1} of 4`}</p>
         <h1>${finished ? 'What can AI help with today?' : lessons[n].name}</h1>
-        <p>${finished ? 'Run one of your shortcuts, or go back to any lesson.' : count ? `Next: <b>${step.title}</b>` : 'Start with your own list for today. AI will put it in order, and you will tell it what it got wrong.'}</p>
-        <button class="primary" id="resume">${finished ? 'Open my shortcuts' : count ? 'Continue' : 'Plan my next hour'} ${icon('right')}</button>
+        <p>${finished ? 'Run one of your routines, or go back to any lesson.' : count ? `Next: <b>${step.title}</b>` : 'Start with your own list for today. AI will put it in order, and you will tell it what it got wrong.'}</p>
+        <button class="primary" id="resume">${finished ? 'Open my routines' : count ? 'Continue' : 'Plan my next hour'} ${icon('right')}</button>
       </div>${art}
     </div>
     <div class="row progress-title"><h2>Your progress</h2><strong>${n} of 12 lessons</strong></div>
     <progress aria-label="Course progress" max="${total}" value="${count}"></progress>
     <div class="row status-line"><span>${icon('tick')} ${count} of ${total} steps saved</span></div>
     <div class="mine-row"><button class="secondary" id="notebook">${icon('book')} My notebook</button>
-      <button class="secondary" id="shortcuts">${icon('clock')} My shortcuts</button>
+      <button class="secondary" id="shortcuts">${icon('clock')} My routines</button>
       <button class="secondary" id="coach">${icon('star')} AI coach</button></div>
     <div class="modules">${parts.map((part, p) => `<section><h3>${part}</h3><div class="paper module">
       ${lessons.slice(p * 3, p * 3 + 3).map((lesson, i) => {
         const j = p * 3 + i;
         const status = j < n ? 'done' : j === n ? 'current' : 'later';
         return `<button class="lesson ${status}" data-lesson="${j}" ${j > n ? 'disabled' : ''}>${badge(lesson.icon)}
-          <span>${j + 1}. ${lesson.name}<small>${j < n ? 'Done. Tap to look back' : j === n ? 'Up next' : `After lesson ${j}`}</small></span>
+          <span>${j + 1}. ${lesson.name}<small>${j < n ? forDevice('Done. Tap to look back') : j === n ? (count % stepsPerLesson ? `Step ${count % stepsPerLesson + 1} of 4` : 'Up next') : `After lesson ${j}`}</small></span>
           ${icon(j < n ? 'tick' : j === n ? 'next' : 'lock')}</button>`;
       }).join('')}</div></section>`).join('')}</div>
   </section>`);
@@ -430,14 +430,15 @@ function home() {
     const i = Number(button.dataset.lesson);
     button.onclick = () => openStep(i === n ? count : i * stepsPerLesson);
   });
+  update();
 }
 
 const noteList = () => lessons.map((lesson, i) => [i + 1, lesson, learner.notebook[i + 1]]).filter(([, , text]) => text);
 
 function notebook() {
   const list = noteList();
-  popup('My notebook', list.length ? '<p>What you wrote at the end of each lesson. You can change it.</p><div id="notes"></div>'
-    : '<p>Nothing here yet. At the end of each lesson you write a short note in your own words. It will be kept here.</p>');
+  popup('My notebook', list.length ? '<p>One note from each lesson, in your own words. You can change them.</p><div id="notes"></div>'
+    : '<p>Nothing here yet. One answer from each lesson will be kept here, in your own words.</p>');
   if (!list.length) return;
   $('#notes').append(...list.map(([number, lesson, text]) => {
     const id = `note-${number}`;
@@ -479,12 +480,12 @@ async function openStep(index) {
     <button id="coach">${icon('star')} AI coach</button>
     ${'speechSynthesis' in window ? `<button id="listen">${icon('sound')} Listen</button>` : ''}</div>
     <small role="status" id="audio-note"></small>
-    <div class="row step-cap"><span>${review ? 'Looking back at lesson' : 'Lesson'} ${number} of 12</span><span>Step ${position + 1} of 4</span></div>
+    <div class="row step-cap"><span>${review ? `Looking back: lesson ${number}` : `Lesson ${number} of 12`}</span><span>Step ${position + 1} of 4</span></div>
     <div class="progress-dots" aria-hidden="true">${lesson.steps.map((_, i) => `<i class="${i < position ? 'done' : i === position ? 'now' : ''}"></i>`).join('')}</div>
     <section class="paper task">
       <p class="topic">${icon(lesson.icon)} ${lesson.name}</p>
       <h1>${step.title}</h1>
-      <p class="lead-in">${step.intro}</p>
+      <p class="lead-in">${forDevice(step.intro)}</p>
       <div id="exercise"></div>
       <div id="save"></div>
       <div id="next"></div>
@@ -501,8 +502,6 @@ async function openStep(index) {
   if (position) $('#previous').onclick = () => openStep(index - 1);
 
   const root = $('#exercise');
-  const earlier = !position && learner.notebook[number - 1];
-  if (earlier) root.append(make('div', { class: 'recall' }, make('b', {}, 'From your notebook'), make('p', {}, earlier)));
 
   const restart = () => {
     delete work.trail[index + 1];
@@ -511,7 +510,7 @@ async function openStep(index) {
   };
   const showNext = quiet => {
     $('#next').replaceChildren(
-      make('button', { type: 'button', class: quiet === true ? 'secondary wide' : 'primary wide', onclick: () => finalStep ? milestone(index) : openStep(index + 1) }, finalStep ? 'Finish the lesson' : 'Next step', svg('right')),
+      make('button', { type: 'button', class: quiet === true ? 'secondary wide' : 'primary wide', onclick: () => finalStep ? milestone(index) : openStep(index + 1) }, finalStep ? 'Finish the lesson' : quiet === true ? 'Skip to the next step' : 'Next step', svg('right')),
       work.trail[index + 1]?.done.length ? make('button', { type: 'button', class: 'wide', onclick: restart }, 'Do this step again') : '');
   };
   if (review) showNext(true);
@@ -559,16 +558,16 @@ function milestone(index) {
   page(`<div class="study wrap"><section class="paper milestone">
     ${badge('award')}<p class="eyebrow">Lesson ${number} of 12 complete</p>
     <h1>${final ? 'You’ve completed the course!' : lessons[number - 1].name}</h1>
-    <p>${lessons[number - 1].skill}</p>
+    <p>${forDevice(lessons[number - 1].skill)}</p>
     <div id="my-notes"></div>
     <progress max="${total}" value="${learner.completed}" aria-label="Overall progress"></progress>
     <p class="saved">${icon('tick')} ${learner.completed} of ${total} steps saved</p>
     <p>${final ? 'Tomorrow, give AI one real job from your day.' : `Up next: <strong>${lessons[number].name}</strong>`}</p>
-    <button class="primary wide" id="more">${final ? 'Open my shortcuts' : `Start lesson ${number + 1}`} ${icon('right')}</button>
+    <button class="primary wide" id="more">${final ? 'Open my routines' : `Start lesson ${number + 1}`} ${icon('right')}</button>
     <button id="back">Back to lessons</button>
   </section></div>`);
   const notes = noteList().filter(([n]) => final || n === number);
-  if (notes.length) $('#my-notes').append(make('h2', {}, final ? 'What you now know, in your words' : 'In your words'),
+  if (notes.length) $('#my-notes').append(make('h2', {}, final ? 'Your notes from each lesson' : 'In your words'),
     ...notes.map(([n, lesson, text]) => make('div', { class: 'recall' }, final ? make('b', {}, `${n}. ${lesson.name}`) : '', make('p', {}, text))));
   $('#back').onclick = home;
   $('#more').onclick = () => final ? shortcuts() : openStep(index + 1);
@@ -587,6 +586,22 @@ async function restore() {
     $('main p').textContent = error.message;
     $('#retry').onclick = restore;
   }
+}
+
+// An open tab can outlive a release, so the course looks for a newer copy whenever a reload would lose nothing.
+const versionIn = text => text.match(/app\.js\?v=(\w+)/)?.[1];
+const running = versionIn($('script[src*="app.js"]').getAttribute('src'));
+async function update() {
+  const safe = () => !modal.open && !pending && ($('#resume') || ($('#login') && !$('#name').value && !$('#password').value));
+  if (!safe()) return;
+  try {
+    const response = await fetch('index.html', { cache: 'no-store' });
+    const latest = response.ok && versionIn(await response.text());
+    if (!latest || latest === running || sessionStorage.getItem(key + 'updated') === latest || !safe()) return;
+    sessionStorage.setItem(key + 'updated', latest);
+    saveWork();
+    location.reload();
+  } catch { /* The copy already open still works. */ }
 }
 
 async function refreshHome() {
@@ -608,7 +623,10 @@ async function refreshHome() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') return refreshHome();
+  if (document.visibilityState === 'visible') {
+    update();
+    return refreshHome();
+  }
   stopReading();
   saveWork();
 });

@@ -1,6 +1,6 @@
 'use strict';
 
-// My shortcuts: jobs he repeats. The same editor is used inside lesson 12.
+// My routines: jobs he repeats. The same editor is used inside lesson 12.
 
 const shortcutDefaults = { title: '', job: '', pause: '', mode: 'exceptions', cadence: 'manual' };
 
@@ -22,10 +22,10 @@ function showShortcuts(items) {
 async function shortcuts() {
   if (history.state?.home) history.pushState({ shortcuts: true }, '');
   page(`<div class="study wrap"><button id="return-home">${icon('left')} Lessons</button>
-    <section class="paper task"><h1>My shortcuts</h1>
+    <section class="paper task"><h1>My routines</h1>
       <p>Save a job you repeat. Next time, just add the new details.</p>
-      <div id="saved-list" aria-live="polite">Finding your shortcuts…</div>
-      <button id="new-shortcut" class="primary wide" disabled>Make a shortcut</button>
+      <div id="saved-list" aria-live="polite">Finding your routines…</div>
+      <button id="new-shortcut" class="primary wide" disabled>Make a routine</button>
       <div id="editor" class="routine" hidden></div>
     </section></div>`);
   $('#return-home').onclick = home;
@@ -54,16 +54,19 @@ function routineEditor(root, item, { finish, mustSave, draft = {}, remember } = 
   const options = (values, read) => Object.entries(values).map(([id, text]) => `<option value="${id}">${read ? read(text) : text}</option>`).join('');
   root.innerHTML = `<label for="title">Name</label><input id="title" type="text" maxlength="55" autocomplete="off">
     <label for="job">What should AI do each time?</label><textarea id="job" rows="4" maxlength="450"></textarea>
+    <details><summary>Need a hint?</summary><p>For a school: “Sort today’s absences by class. List any child away for three days or more. Give me the total.”</p></details>
     <label for="mode">How much should AI do?</label><select id="mode">${options(modes, text => text[0])}</select><small id="division"></small>
     <label for="pause">When must it stop and ask you?</label><textarea id="pause" rows="2" maxlength="250"></textarea>
+    <details><summary>Need a hint?</summary><p>For the school: “When a name is missing or two records disagree.”</p></details>
     <label for="input">Today’s details</label><textarea id="input" rows="4" maxlength="1600"></textarea>
     <small>These are not saved to your account. Leave out private details. AI cannot send, book or pay from here.</small>
+    <details><summary>Need a hint?</summary><p>For the school: “Class 5: Ravi, Meena. Class 6: none. Class 7: Arun, third day.”</p></details>
     <button type="button" class="primary wide" id="run">Run it</button>
     <div id="run-result" hidden><div class="bubble ai"><b>AI</b><p id="work"></p></div><div id="copy-work"></div>
       <div class="hint"><strong id="review-label"></strong><p id="question"></p></div>
       <label for="decision">Tell AI your decision or a change</label><textarea id="decision" rows="2" maxlength="500"></textarea>
       <button type="button" class="secondary wide" id="rerun">Run it again with this</button></div>
-    <button type="button" class="secondary wide" id="save-routine">Save to My shortcuts</button>
+    <button type="button" class="secondary wide" id="save-routine">Save to My routines</button>
     <p id="routine-error" role="alert"></p><p id="routine-status" role="status"></p>
     <details><summary>Want it to repeat?</summary>
       <label for="cadence">When</label><select id="cadence">${options(cadence)}</select>
@@ -72,7 +75,7 @@ function routineEditor(root, item, { finish, mustSave, draft = {}, remember } = 
         <p>${link('https://chatgpt.com/', 'Open ChatGPT')}</p>
         <p>Look for the task under <b>Scheduled</b>. You can edit, pause or delete it there. This page does not start a schedule.</p></div></details>
     ${finish ? '<p id="needed"></p><button type="button" class="primary wide" id="complete" hidden>Use this result</button>'
-      : '<button type="button" id="remove" class="wide" hidden>Remove shortcut</button>'}`;
+      : '<button type="button" id="remove" class="wide" hidden>Remove routine</button>'}`;
   const el = id => root.querySelector('#' + id);
   el('copy-work').append(copier(() => el('work').textContent, 'Copy result'));
   el('copy-repeat').append(copier(() => el('repeat-text').textContent, 'Copy schedule request'));
@@ -146,7 +149,7 @@ function routineEditor(root, item, { finish, mustSave, draft = {}, remember } = 
         return;
       } else {
         item = item.id ? response.workflows.find(saved => saved.id === item.id) : response.workflows.at(-1);
-        status.textContent = 'Saved to My shortcuts.';
+        status.textContent = 'Saved to My routines.';
         if (!finish) {
           el('remove').hidden = false;
           showShortcuts(response.workflows);
@@ -171,7 +174,7 @@ function routineEditor(root, item, { finish, mustSave, draft = {}, remember } = 
     el('complete').onclick = () => finish({ spec: spec(), id: item.id, version: item.version, input: el('input').value.trim(), output: result });
   } else {
     el('remove').onclick = event => {
-      if (confirm('Remove this shortcut from your account? This does not stop schedules in other apps.')) perform('removeWorkflow', event.currentTarget);
+      if (confirm('Remove this routine from your account? This does not stop schedules in other apps.')) perform('removeWorkflow', event.currentTarget);
     };
   }
 }

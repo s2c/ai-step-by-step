@@ -17,9 +17,13 @@ const svg = name => {
   holder.innerHTML = icon(name);
   return holder.firstChild;
 };
+// Instructions differ on a phone and on a computer with a mouse. A kitchen tap stays a tap.
+const byTouch = matchMedia('(pointer: coarse)').matches;
+const forDevice = text => byTouch ? text : text.replace(/\bTap\b/g, 'Click').replace(/\b(then|you|and|to) tap\b/g, '$1 click');
 // Course text may mark words as **bold**.
 const rich = text => typeof text === 'string'
-  ? text.split('**').map((part, i) => i % 2 ? make('b', {}, part) : part) : [text];
+  ? forDevice(text).split('**').map((part, i) => i % 2 ? make('b', {}, part) : part) : [text];
+const speakOrType = byTouch ? 'Type, or tap the mic on your keyboard and speak' : 'Type here';
 const para = text => make('p', {}, rich(text));
 const away = (url, label) => make('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, `${label} `, svg('open'));
 const money = amount => '₹' + amount.toLocaleString('en-IN');
@@ -34,8 +38,10 @@ const tags = {
   words: ['edit', 'In your words'], turn: ['right', 'Your turn'], real: ['phone', 'Real tool']
 };
 const tag = name => make('p', { class: `tag ${name}` }, svg(tags[name][0]), tags[name][1]);
+// AI often leaves an empty line between list items, which makes a reply twice as long on a phone.
+const tidy = text => text.replace(/\n\s*\n(?=\s*(?:\d+[.)]|[-•–]))/g, '\n');
 const bubble = (role, text) => make('div', { class: `bubble ${role === 'user' ? 'you' : 'ai'}` },
-  make('b', {}, role === 'user' ? 'You' : 'AI'), make('p', {}, text));
+  make('b', {}, role === 'user' ? 'You' : 'AI'), make('p', {}, role === 'user' ? text : tidy(text)));
 const bubbles = thread => thread.map(message => bubble(message.role, message.text));
 const goalList = goals => make('ul', { class: 'goals' }, goals.map(([text, done]) =>
   make('li', { class: done ? 'met' : '' }, make('i', {}, done ? svg('tick') : ''), make('span', {}, text, done ? make('span', { class: 'quiet' }, ' (done)') : ''))));
@@ -65,9 +71,9 @@ function copier(read, label = 'Copy') {
     try {
       await navigator.clipboard.writeText(text);
       button.replaceChildren(svg('tick'), ' Copied');
-      status.textContent = 'Touch and hold where you want it, then tap Paste.';
+      status.textContent = byTouch ? 'Touch and hold where you want it, then tap Paste.' : 'Click where you want it, then press Ctrl and V together.';
     } catch {
-      status.textContent = 'This browser cannot copy. Touch and hold the text to select it instead.';
+      status.textContent = `This browser cannot copy. ${byTouch ? 'Touch and hold' : 'Drag the mouse across'} the text to select it instead.`;
     }
   };
   return make('div', { class: 'copier' }, button, status);
@@ -105,8 +111,9 @@ const customers = [
   { name: 'Asha Tailors', owes: 6800, paid: 6800, daysLate: 0, note: 'Paid in full yesterday.' },
   { name: 'Khan Traders', owes: 85000, paid: 0, daysLate: 41, note: 'Says two boxes arrived damaged.' }
 ];
-const customerLine = c => `Bill ${money(c.owes)}, paid ${money(c.paid)}, ${c.daysLate ? `${c.daysLate} days late` : 'not late'}. Note: ${c.note}`;
-const customerList = list => make('ul', { class: 'customers' }, list.map(c => make('li', {}, make('b', {}, c.name), make('span', {}, customerLine(c)))));
+const customerBill = c => `Bill ${money(c.owes)}, paid ${money(c.paid)}, ${c.daysLate ? `${c.daysLate} days late` : 'not late'}`;
+const customerLine = c => `${customerBill(c)}. Note: ${c.note}`;
+const customerList = list => make('ul', { class: 'customers' }, list.map(c => make('li', {}, make('b', {}, c.name), make('span', {}, customerBill(c)), make('small', {}, `Note: ${c.note}`))));
 const customerText = list => list.map(c => `${c.name}. ${customerLine(c)}`).join('\n');
 
 function traceText(run) {
@@ -121,7 +128,7 @@ function traceList(run) {
   const row = (name, title, detail, kind = '') => make('li', { class: kind }, svg(name), make('div', {}, make('b', {}, title), detail ? make('p', {}, detail) : ''));
   return make('div', {}, make('ol', { class: 'trace' }, run.trace.map(e => {
     if (e.tool === 'read_list') return row('grid', 'Read the list');
-    if (e.tool === 'calculator') return row('calc', 'Used the calculator', e.detail);
+    if (e.tool === 'calculator') return row('calc', 'Used the calculator', commas(e.detail));
     if (e.tool === 'send_message') return row('letter', e.waiting ? `Wrote to ${e.to}. Waiting for you` : `Sent to ${e.to} without asking`, e.detail, e.waiting ? 'wait' : 'sent');
     if (e.tool === 'ask_owner') return row('help', `Stopped to ask you about ${e.to}`, e.detail, 'wait');
     return row('help', 'Tried something it cannot do');
@@ -131,15 +138,18 @@ function traceList(run) {
 const samePiece = (a, b) => a.toLowerCase() === b.toLowerCase();
 const share = percent => percent >= 99.5 ? 'over 99%' : percent < 1 ? 'under 1%' : `${Math.round(percent)}%`;
 const matches = (entry, word) => samePiece(entry.word, word) || (entry.part && word.toLowerCase().startsWith(entry.word.toLowerCase()));
+const marks = { ',': 'comma', '.': 'full stop', '?': 'question mark', '!': 'exclamation mark', ':': 'colon', ';': 'semicolon', '-': 'dash', '–': 'dash', '—': 'dash', '…': 'dots', '...': 'dots', '(': 'bracket', '"': 'quotation mark', '“': 'quotation mark' };
+const readable = word => Object.hasOwn(marks, word) ? `${marks[word]} (${word})` : word;
 function oddsRow(entry, mine, pick) {
   const bar = make('i');
   bar.style.width = `${Math.max(2, Math.min(100, entry.percent))}%`;
-  const content = [make('span', { class: 'word' }, entry.word + (entry.part ? '…' : '')), make('span', { class: 'bar' }, bar), make('span', { class: 'share' }, share(entry.percent))];
-  return pick ? make('button', { type: 'button', class: 'odds', onclick: pick, 'aria-label': `${entry.word}, ${share(entry.percent)}` }, content)
+  const content = [make('span', { class: 'word' }, readable(entry.word) + (entry.part ? '…' : '')), make('span', { class: 'bar' }, bar), make('span', { class: 'share' }, share(entry.percent))];
+  return pick ? make('button', { type: 'button', class: 'odds', onclick: pick, 'aria-label': `${readable(entry.word)}, ${share(entry.percent)}` }, content)
     : make('div', { class: `odds${mine ? ' mine' : ''}` }, content);
 }
 
 const grouped = digits => BigInt(digits).toLocaleString('en-IN');
+const commas = text => text.replace(/\d{1,3}(?:,\d{2,3})+|\d{4,}/g, digits => grouped(digits.replaceAll(',', '')));
 function sumResult({ a, b, answer }) {
   const exact = String(BigInt(a) * BigInt(b));
   const written = answer.replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
@@ -173,7 +183,7 @@ function practiceNotice() {
   return canvas;
 }
 function pictureCanvas(source, width = source.width, height = source.height) {
-  const canvas = make('canvas', { width, height, role: 'img', 'aria-label': 'Your picture' });
+  const canvas = make('canvas', { width, height, role: 'img', 'aria-label': 'Your photo' });
   canvas.getContext('2d').drawImage(source, 0, 0, width, height);
   return canvas;
 }
@@ -265,7 +275,7 @@ function task(root, step, screen) {
           const count = most ? make('small', { class: 'count' }) : '';
           const field = make(line ? 'input' : 'textarea', {
             id, maxLength: max, autocomplete: 'off', value: memo[name] || '',
-            placeholder: placeholder || (line ? '' : 'Type, or tap the mic on your keyboard and speak'), ...(line ? { type: 'text' } : { rows })
+            placeholder: placeholder || (line ? '' : speakOrType), ...(line ? { type: 'text' } : { rows })
           });
           const press = make('button', { type: 'button', class: 'primary wide' }, button);
           const tally = () => { if (most) count.textContent = `${countWords(field.value)} of ${most} words`; };
@@ -314,7 +324,13 @@ function task(root, step, screen) {
   }
 
   const still = (...content) => { root.append(make('section', { class: 'block' }, content)); };
-  const again = (goals, tries, enough) => goals.every(([, done]) => done) || tries >= enough;
+  // Once the goals are met, or after enough tries, going on becomes the main button.
+  function offer(onward, press, label, ready, go) {
+    press.className = `${ready ? 'secondary' : 'primary'} wide`;
+    press.textContent = ready ? 'Try another' : label;
+    onward.replaceChildren(ready ? make('button', { type: 'button', class: 'primary wide', onclick: go }, 'Continue') : '');
+  }
+  const ready = (goals, tries, enough) => goals.every(([, done]) => done) || tries >= enough;
 
   const t = {
     fresh: false, note: '',
@@ -335,7 +351,7 @@ function task(root, step, screen) {
       details.open = open;
       still(details);
     },
-    compare: (...drafts) => still(make('div', { class: 'compare' }, drafts.map(([title, text]) => make('div', {}, make('b', {}, title), make('p', {}, text))))),
+    compare: (...drafts) => still(make('div', { class: 'compare' }, drafts.map(([title, text]) => make('div', {}, make('b', {}, title), make('p', {}, tidy(text)))))),
     show: (title, text) => still(make('div', { class: 'sample' }, make('strong', {}, title), make('p', {}, text))),
     customers: () => still(make('b', {}, 'Practice list'), customerList(customers), make('small', {}, 'These customers are made up. No message leaves this page.')),
 
@@ -446,7 +462,7 @@ function task(root, step, screen) {
           ui.remember({ added, words: data.words });
           if (ui.live()) play();
         };
-        box.replaceChildren(tag('turn'), status, goalList(goals), make('b', {}, 'Tap the next word'),
+        box.replaceChildren(tag('turn'), status, goalList(goals), make('b', {}, forDevice('Tap the next word')),
           make('div', { class: 'odds-list' }, choices.map((entry, i) => oddsRow(entry, false, event => go([...memo.added, { word: entry.word, top: i === 0 }], event.currentTarget)))),
           memo.added.length ? make('button', { type: 'button', onclick: event => go(memo.added.slice(0, -1), event.currentTarget) }, svg('left'), ' Take back the last word') : '',
           goals.every(([, done]) => done) ? make('button', { type: 'button', class: 'primary wide', onclick: () => finish(sentence()) }, 'I have my sentence') : '',
@@ -457,18 +473,18 @@ function task(root, step, screen) {
     hunt: ({ used }) => block((box, finish, ui) => {
       const memo = ui.memo;
       memo.tries ??= [];
-      const results = make('div');
+      const results = make('div', { class: 'stack' });
       const onward = make('div');
+      const label = 'See AI’s list';
       const goals = () => [['Find a start where AI is 90% sure or more', memo.tries.some(x => x.words[0].percent >= 90)],
         ['Find a start where its first choice is under 60%', memo.tries.some(x => x.words[0].percent < 60)]];
       const draw = () => {
         const last = memo.tries.at(-1);
-        results.replaceChildren(goalList(goals()), last ? make('div', { role: 'status' }, make('p', { class: 'opening' }, `${last.opening} …`), make('div', { class: 'odds-list' }, last.words.map(entry => oddsRow(entry)))) : '');
-        onward.replaceChildren(again(goals(), memo.tries.length, 8) ? make('button', { type: 'button', class: 'secondary wide', onclick: () => finish(memo.tries) }, 'Continue') : '');
+        results.replaceChildren(goalList(goals()), last ? make('div', { class: 'stack', role: 'status' }, make('p', { class: 'opening' }, `${last.opening} …`), make('div', { class: 'odds-list' }, last.words.map(entry => oddsRow(entry)))) : '');
+        offer(onward, entry.press, label, ready(goals(), memo.tries.length, 8), () => finish(memo.tries));
       };
-      draw();
       box.append(tag('turn'), results);
-      const entry = ui.compose({ label: 'Write the start of a sentence, three words or more', line: true, max: 120, placeholder: 'Stop before the last word', button: 'See AI’s list',
+      const entry = ui.compose({ label: 'Write the start of a sentence, three words or more', line: true, max: 120, placeholder: 'Stop before the last word', button: label,
         hint: 'For a sure one, think of a saying or a song everybody knows and leave off the last word. For an unsure one, start a sentence only you could finish.',
         check: text => used.some(line => samePiece(line, text)) ? 'You already saw that one. Write your own.' : '',
         send: async (opening, press) => {
@@ -481,9 +497,10 @@ function task(root, step, screen) {
           results.scrollIntoView({ block: 'start' });
         } });
       box.append(onward);
+      draw();
     }, (box, tries) => {
       const sorted = [...tries].sort((a, b) => b.words[0].percent - a.words[0].percent);
-      const line = x => make('li', {}, `${x.opening} `, make('b', {}, x.words[0].word), ` ${share(x.words[0].percent)}`);
+      const line = x => make('li', {}, `${x.opening} `, make('b', {}, readable(x.words[0].word)), ` ${share(x.words[0].percent)}`);
       box.append(tag('turn'), make('b', {}, 'From sure to unsure'), make('ul', { class: 'plain' }, sorted.map(line)));
     }),
 
@@ -507,7 +524,7 @@ function task(root, step, screen) {
         const state = goals.map(([text, test]) => [text, memo.tries.some(test)]);
         targets.replaceChildren(goalList(state));
         results.replaceChildren(...memo.tries.slice(-3).reverse().map(x => sumResult(x).node));
-        onward.replaceChildren(again(state, memo.tries.length, enough) ? make('button', { type: 'button', class: 'secondary wide', onclick: () => finish(memo.tries) }, 'Continue') : '');
+        offer(onward, press, button, ready(state, memo.tries.length, enough), () => finish(memo.tries));
       };
       press.onclick = async () => {
         const values = [a, b].map(field => wholeNumber(field.value));
@@ -542,9 +559,9 @@ function task(root, step, screen) {
       };
       box.append(tag('ai'), make('b', {}, 'Without a calculator'), sumResult(sum).node, press);
     }, (box, result) => box.append(tag('ai'), make('b', {}, 'With a calculator'), make('ol', { class: 'trace' },
-      make('li', {}, svg('star'), make('div', {}, make('b', {}, 'AI asked the calculator'), make('p', {}, result.asked))),
-      make('li', {}, svg('calc'), make('div', {}, make('b', {}, 'The calculator answered'), make('p', {}, result.result))),
-      make('li', {}, svg('star'), make('div', {}, make('b', {}, 'AI wrote to you'), make('p', {}, result.answer)))), sumResult({ ...sum, answer: result.answer }).node)),
+      make('li', {}, svg('star'), make('div', {}, make('b', {}, 'AI asked the calculator'), make('p', {}, commas(result.asked)))),
+      make('li', {}, svg('calc'), make('div', {}, make('b', {}, 'The calculator answered'), make('p', {}, commas(result.result)))),
+      make('li', {}, svg('star'), make('div', {}, make('b', {}, 'AI wrote to you'), make('p', {}, commas(result.answer))))), sumResult({ ...sum, answer: result.answer }).node)),
 
     picture: ({ label, hint, min = 3 }) => block((box, finish, ui) => {
       const preview = make('div', { class: 'picture' });
@@ -555,7 +572,8 @@ function task(root, step, screen) {
         shot = picture;
         preview.replaceChildren(pictureCanvas(shot.canvas));
         chat.hidden = false;
-        pick.lastChild.textContent = ' Use a different picture';
+        pick.lastChild.textContent = ' Use a different photo';
+        practice.hidden = !!shot.practice;
       };
       const pick = make('button', { type: 'button', class: 'secondary wide', onclick: () => input.click() }, svg('phone'), ' Take or choose a photo');
       const practice = make('button', { type: 'button', class: 'wide', onclick: () => { problem.textContent = ''; use(shrink(practiceNotice(), true)); } }, 'No photo handy? Use a practice notice');
@@ -573,7 +591,7 @@ function task(root, step, screen) {
       };
       box.append(tag('ai'), pick, practice, input, problem, preview, chat);
       if (shot) use(shot);
-      ui.compose({ label, hint, min, parent: chat, button: 'Send picture and question', send: async (text, press) => {
+      ui.compose({ label, hint, min, parent: chat, button: 'Send photo and question', send: async (text, press) => {
         const messages = [{ role: 'user', text }];
         const { practice: made } = shot;
         const data = await ui.call(() => request('look', { image: shot.url, messages }), press);
@@ -615,7 +633,7 @@ function task(root, step, screen) {
         finish(value);
       } });
     }, (box, { question, answers }) => box.append(tag('ai'), bubble('user', question),
-      make('div', { class: 'compare' }, answers.map((answer, i) => make('div', {}, make('b', {}, `Chat ${i + 1}`), make('p', {}, answer)))))),
+      make('div', { class: 'compare' }, answers.map((answer, i) => make('div', {}, make('b', {}, `Chat ${i + 1}`), make('p', {}, tidy(answer))))))),
 
     // A small working spreadsheet. rows[0] holds the headings for row 1.
     sheet: ({ rows, edit, out, about, goals, watch, hint, keep }) => block((box, finish, ui) => {
@@ -678,7 +696,7 @@ function task(root, step, screen) {
         memo.met = {};
         calculate();
       };
-      const entered = make('div', { class: 'entered' }, make('label', { for: 'formula' }, `Formula in ${out}`), make('small', { class: 'help' }, 'Copy the formula from AI’s reply below. Touch and hold here, then tap Paste.'), bar, message, onward);
+      const entered = make('div', { class: 'entered' }, make('label', { for: 'formula' }, `Formula in ${out}`), make('small', { class: 'help' }, `Copy the formula from AI’s reply below. ${byTouch ? 'Touch and hold here, then tap Paste.' : 'Click here, then press Ctrl and V together.'}`), bar, message, onward);
       const chat = make('div', { class: 'chat' });
       const draw = () => {
         const replies = memo.thread.map(entry => {
@@ -689,7 +707,7 @@ function task(root, step, screen) {
         });
         chat.replaceChildren(...replies);
       };
-      box.append(tag('turn'), targets, make('div', { class: 'scroll' }, table), make('small', {}, 'Tap a number with a border to change it.'),
+      box.append(tag('turn'), targets, make('div', { class: 'scroll' }, table), make('small', {}, forDevice('Tap a number with a border to change it.')),
         entered, make('hr'), tag('ai'), chat);
       const entry = ui.compose({ label: 'Ask AI for the formula', name: 'ask', min: 6, help: about, hint, button: 'Send to AI', send: async (text, press) => {
         const messages = [...recent(memo.thread), { role: 'user', text }];
@@ -782,7 +800,7 @@ function task(root, step, screen) {
         mustSave, draft: ui.memo, remember: ui.remember, finish: value => { t.put(keep, value); finish(value); }
       });
       if (!mustSave) return start();
-      // He may have changed the shortcut since the last step, so the saved copy is used.
+      // He may have changed the routine since the last step, so the saved copy is used.
       const fetchSaved = async () => {
         holder.textContent = 'Opening your routine…';
         ui.trouble.replaceChildren();

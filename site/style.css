@@ -25,15 +25,12 @@ button {
 }
 button:disabled { cursor: default; }
 button:not(:disabled):active { transform: translateY(1px); }
-button:not(:disabled):hover, a:hover { color: #083e37; text-decoration: underline; text-underline-offset: 4px; }
 :focus-visible { outline: 3px solid #b65a10; outline-offset: 4px; }
 .icon { width: 1.17em; height: 1.17em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.19em; }
 .primary, .secondary { border-radius: 14px; min-height: 3.2rem; padding: .76rem 1.4rem; font-size: 1.03rem; }
 .primary { background: var(--teal); color: white; gap: .8rem; box-shadow: 0 3px 0 #054e45; }
-.primary:not(:disabled):hover { background: #075549; color: white; text-decoration: none; }
 .primary:disabled { background: #47736b; box-shadow: none; }
 .secondary { border: 1.5px solid #7a9e93; background: white; }
-.secondary:not(:disabled):hover { background: var(--mint); text-decoration: none; }
 .wide { width: 100%; }
 .wide + .wide { margin-top: .9rem; }
 h1, h2, h3, strong, label, legend { color: var(--ink); }
@@ -86,7 +83,7 @@ footer button { font-size: .86rem; font-weight: 550; color: var(--muted); }
 .signup .save-info { margin: 1rem 0 0; color: var(--muted); text-align: center; font-size: .86rem; }
 .save-info .icon { color: var(--teal); }
 .signup label, #exercise label { display: block; margin: 1.12rem 0 .38rem; font-weight: 650; font-size: .95rem; }
-input:not([type=range]) {
+input {
   width: 100%; min-height: 3.1rem; border: 1.5px solid #99ada7; border-radius: 12px;
   background: #fff; color: var(--ink); padding: .72rem .9rem;
 }
@@ -119,7 +116,7 @@ progress::-moz-progress-bar { background: var(--teal); border-radius: 12px; }
 .lesson > .icon { margin-left: auto; color: var(--muted); width: 1rem; }
 .lesson + .lesson { border-top: 1px solid var(--line); }
 .lesson small { margin-top: .16rem; font-weight: 500; }
-.lesson.current, .lesson:not(:disabled):hover { background: var(--mint); text-decoration: none; }
+.lesson.current { background: var(--mint); }
 .lesson.done > .icon, .current small { color: var(--teal); }
 .lesson:focus-visible { outline-offset: -4px; }
 .lesson.later { color: var(--muted); font-weight: 550; }
@@ -191,14 +188,14 @@ dialog h2 { font-size: 1.72rem; }
 details { border-top: 1px solid var(--line); padding: .2rem 0; }
 summary { padding: .66rem 0; }
 details .copy { margin-top: 0; }
-.instructions { padding-left: 1.3rem; }
+.instructions { padding-left: 1.3rem; margin-bottom: 0; }
 .instructions li { margin-bottom: .6rem; }
 dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
 /* Steps. Each .block is one thing to read or do. */
 .lead-in { font-size: 1.07rem; white-space: pre-line; }
 .block { margin-top: 1.7rem; scroll-margin-top: 1rem; }
 .block:focus { outline: none; }
-.block > * + *, .entered > * + *, .inside > * + *, .page > * + *, .trouble > * + *, #saved-list > * + *, #saved-list + button { margin-top: .8rem; }
+.block > * + *, .entered > * + *, .stack > * + *, .inside > * + *, .page > * + *, .trouble > * + *, #saved-list > * + *, #saved-list + button { margin-top: .8rem; }
 .block > b, .page > b { display: block; color: var(--ink); }
 .block h2 { font-size: 1.45rem; line-height: 1.2; }
 .block hr { border: 0; border-top: 1px solid var(--line); margin-block: 1.6rem 1.2rem; }
@@ -215,7 +212,6 @@ dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
 .block .count { margin-top: .3rem; }
 .plain { padding-left: 1.2rem; }
 .plain li + li { margin-top: .5rem; }
-.instructions { margin-bottom: 0; }
 .quote { background: #f7f5ed; padding: .8rem .95rem; border-radius: 12px; white-space: pre-wrap; color: var(--ink); }
 .copier small { margin-bottom: .3rem; }
 .recall { border-left: 4px solid var(--gold); background: #fff9ea; padding: .8rem 1rem; border-radius: 0 14px 14px 0; margin-top: 1.2rem; text-align: left; }
@@ -244,10 +240,9 @@ dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
 .opening b { color: var(--teal); }
 .gap { display: inline-block; min-width: 3.4rem; text-align: center; border-bottom: 3px solid var(--gold); color: #84410e; }
 .odds-list { display: grid; gap: .4rem; }
-.odds { display: grid; grid-template-columns: minmax(4.6rem, 30%) 1fr 4.3rem; align-items: center; gap: .6rem; width: 100%; padding: .34rem .6rem; border-radius: 10px; text-align: left; }
+.odds { display: grid; grid-template-columns: minmax(6.6rem, 30%) 1fr 4.3rem; align-items: center; gap: .6rem; width: 100%; padding: .34rem .6rem; border-radius: 10px; text-align: left; }
 button.odds { border: 1.5px solid #9cb6ad; min-height: 50px; color: var(--ink); background: white; }
-button.odds:not(:disabled):hover { background: var(--mint); text-decoration: none; }
-.odds .word { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.odds .word { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; hyphens: auto; }
 .odds .bar { height: 12px; border-radius: 8px; background: #e6e5d9; overflow: hidden; }
 .odds .bar i { display: block; height: 100%; border-radius: 8px; background: var(--teal); }
 .odds .share { text-align: right; font-size: .87rem; font-weight: 600; color: var(--body); font-variant-numeric: tabular-nums; }
@@ -288,6 +283,7 @@ button.odds:not(:disabled):hover { background: var(--mint); text-decoration: non
 .customers, .trace { list-style: none; padding: 0; margin-bottom: 0; }
 .customers li { padding: .6rem 0; border-top: 1px solid var(--line); }
 .customers b, .customers span { display: block; }
+.customers small { margin-top: .15rem; }
 .customers b, .trace b, .decision b { color: var(--ink); }
 .trace li { display: flex; gap: .8rem; padding: .75rem 0; border-top: 1px solid var(--line); }
 .trace li > .icon { width: 2.1rem; height: 2.1rem; padding: .45rem; border-radius: 50%; color: var(--teal); background: var(--mint); }
@@ -300,15 +296,14 @@ button.odds:not(:disabled):hover { background: var(--mint); text-decoration: non
 .decision p { margin: .3rem 0 .8rem; white-space: pre-wrap; }
 .decision button { flex: 1; padding-inline: .5rem; }
 .decision [aria-pressed=true] { background: var(--teal); border-color: var(--teal); color: white; }
-.decision [aria-pressed=true]:not(:disabled):hover { background: #075549; color: white; }
 
 .routine label { display: block; font-weight: 650; margin: 1.1rem 0 .3rem; }
 .routine > .primary, .routine > .secondary { margin-top: 1rem; }
 .routine .good, .routine .hint { margin-block: .8rem; }
 #editor { border-top: 1px solid var(--line); margin-top: 1.2rem; }
+.routine details { margin-top: .6rem; }
 #run-result { margin-top: 1.2rem; scroll-margin-top: 1rem; }
 #routine-status:not(:empty) { margin-top: 1rem; background: var(--mint); padding: .8rem; border-radius: 12px; }
-#remove { color: #8d3721; }
 .mine-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .7rem; margin: 1.1rem 0 .4rem; }
 .mine-row button { padding-inline: .5rem; font-size: .98rem; }
 .note { border-top: 1px solid var(--line); padding: .9rem 0; }
@@ -317,6 +312,13 @@ button.odds:not(:disabled):hover { background: var(--mint); text-decoration: non
 #next, #save { scroll-margin-bottom: 1.4rem; }
 #save .saved .icon { flex: none; }
 .milestone h2 { font-size: 1.3rem; margin-top: 1.4rem; }
+/* A phone keeps the hover colour after a tap, so hover styles need a mouse. */
+@media (hover: hover) {
+  button:not(:disabled):hover, a:hover { color: #083e37; text-decoration: underline; text-underline-offset: 4px; }
+  .inside a:hover { color: white; }
+  .primary:not(:disabled):hover, .decision [aria-pressed=true]:not(:disabled):hover { background: #075549; color: white; text-decoration: none; }
+  .secondary:not(:disabled):hover, .lesson:not(:disabled):hover, button.odds:not(:disabled):hover { background: var(--mint); text-decoration: none; }
+}
 @media (max-width: 920px) {
   .welcome { gap: 4vw; width: 93%; grid-template-columns: 1fr 1.1fr; }
   .headline { padding: 0; }
@@ -380,14 +382,14 @@ button.odds:not(:disabled):hover { background: var(--mint); text-decoration: non
   .signup, .task, .milestone { padding: 1rem; }
   .signup h2 { font-size: 1.48rem; }
   .signup .switch { font-size: .9rem; }
-  input:not([type=range]) { padding-inline: .6rem; }
+  input, textarea { padding-inline: .75rem; }
   .pass #password { padding-right: 3.65rem; }
   .signup input { font-size: .9rem; }
   .status-line { gap: .1rem; }
 }
 @media (max-width: 360px) {
   .mine-row { grid-template-columns: 1fr; }
-  .odds { grid-template-columns: minmax(4rem, 34%) 1fr 3.9rem; gap: .4rem; padding-inline: .4rem; }
+  .odds { grid-template-columns: minmax(6.2rem, 40%) 1fr 3.9rem; gap: .4rem; padding-inline: .4rem; }
   .top .icon { display: none; }
   header .row { flex-wrap: wrap; }
   .brand { font-size: 1.05rem; }
@@ -398,6 +400,8 @@ button.odds:not(:disabled):hover { background: var(--mint); text-decoration: non
   .large header .row { flex-wrap: wrap; padding-block: .45rem .2rem; }
   .large .grid { font-size: .8rem; }
   .large .grid th, .large .grid td { padding: .4rem .25rem; }
+  .large .sum dl { grid-template-columns: 1fr; gap: 0; }
+  .large .sum dd { text-align: left; margin-bottom: .4rem; }
   .large .grid .edit { padding: 2px; width: 3.7rem; }
   .large .grid .edit input { min-width: 0; padding: .3rem .25rem; }
 }

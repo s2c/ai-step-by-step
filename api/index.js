@@ -112,15 +112,15 @@ async function account(action, auth, body, context) {
       const list = JSON.parse(row.workflows || '[]');
       const index = list.findIndex(item => item.id === body.id);
       if (body.id !== undefined && (index < 0 || body.version !== list[index].version)) {
-        throw new Notice(409, 'This workflow changed on another device. Reopen My workflows before editing.');
+        throw new Notice(409, 'This routine changed on another device. Reopen My routines before editing.');
       }
       if (action === 'removeWorkflow') {
-        if (index < 0) throw new Notice(400, 'Choose a saved workflow to remove.');
+        if (index < 0) throw new Notice(400, 'Choose a saved routine to remove.');
         list.splice(index, 1);
       } else {
         const spec = workflowSpec(body.workflow);
-        if (!spec) throw new Notice(400, 'Give the workflow a name, a job and a rule for when to stop.');
-        if (index < 0 && list.length >= 12) throw new Notice(400, 'You have 12 workflows. Remove one before adding another.');
+        if (!spec) throw new Notice(400, 'Give the routine a name, a job and a rule for when to stop.');
+        if (index < 0 && list.length >= 12) throw new Notice(400, 'You have 12 routines. Remove one before adding another.');
         const item = { ...spec, id: body.id ?? randomBytes(12).toString('hex'), version: (list[index]?.version || 0) + 1 };
         if (index < 0) list.push(item);
         else list[index] = item;

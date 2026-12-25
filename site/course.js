@@ -12,20 +12,20 @@ const chatApps = () => fold('Prefer an app?',
   make('p', {}, away('https://apps.apple.com/app/chatgpt/id6448311069', 'iPhone app')));
 
 const saidSoFar = answers => answers.map((answer, i) => `Reply ${i + 1}: ${answer}`).join('\n');
-const sumLines = tries => tries.map(x => `${x.a} × ${x.b}: AI wrote ${x.answer}, exact answer ${BigInt(x.a) * BigInt(x.b)}`).join('\n');
+const sumLines = tries => commas(tries.map(x => `${x.a} × ${x.b}: AI wrote ${x.answer}, exact answer ${BigInt(x.a) * BigInt(x.b)}`).join('\n'));
 const noticeFacts = 'He used the practice notice: water off in Block B, Saturday 16 January, 10 am to 1 pm; charge ₹350 per flat by 31 January; signed R. Nair.\n';
 
 const planAsk = {
   label: 'What do you need to get done?', min: 6, keep: 'plan', button: 'Ask AI for a plan',
-  help: 'Type, or tap the microphone on your keyboard and speak. Leave out names and private details.',
+  help: 'Leave out names and private details.',
   hint: 'Write it the way you would say it. For example: “I have 40 minutes. I want to water the plants, ring my sister and find my old bank passbook. What order?”'
 };
 
 // Shows the plan from step 1, or asks for a new one if he has changed device.
-async function planSoFar(t, title) {
+async function planSoFar(t, title, open = true) {
   const thread = t.have('plan');
   if (thread) {
-    t.thread(title, thread);
+    t.thread(title, thread, open);
     return thread;
   }
   t.text('Your plan is not on this device. Ask for a new one.');
@@ -77,7 +77,7 @@ const lessons = [
         title: 'Tell it something it didn’t know',
         intro: 'You know things about your day that AI does not. Give it one and see what happens to the plan.',
         run: async t => {
-          const thread = await planSoFar(t, 'Your plan so far');
+          const thread = await planSoFar(t, 'Your plan so far', false);
           const next = await t.ask({
             label: 'What should AI know about your next hour?', min: 4, before: thread, keep: 'plan', button: 'Tell AI',
             hint: 'It could be a shop that opens late, a visitor on the way or a knee that hurts.'
@@ -211,13 +211,13 @@ const lessons = [
           t.outside({
             copy: brief ? ['Copy my request', brief[0].text] : null, tool: chatgpt,
             steps: ['Sign up or log in, for example with your Google account. Your course password works only in this course.',
-              brief ? 'Touch and hold the message box, tap **Paste**, then send.' : 'Write your request again, with all the details, and send it.',
+              brief ? `${byTouch ? 'Touch and hold the message box, tap **Paste**' : 'Click the message box, press **Ctrl** and **V** together'}, then send.` : 'Write your request again, with all the details, and send it.',
               'Read the reply, then come back here.'],
             more: [chatApps()]
           });
           await t.explain({
             question: 'Paste one line from ChatGPT’s reply. Is it better or worse than the draft here?', min: 5,
-            seen: brief ? transcript(brief) : '', hint: 'Touch and hold a line in ChatGPT, then tap Copy. You can also type it.'
+            seen: brief ? transcript(brief) : '', hint: `${byTouch ? 'Touch and hold a line in ChatGPT, then tap Copy' : 'Drag the mouse across a line in ChatGPT, then press Ctrl and C together'}. You can also type it.`
           });
         }
       },
@@ -268,7 +268,7 @@ const lessons = [
           const thread = await factSoFar(t);
           const changed = await t.rewrite({ fact: thread[0].text, question: thread.at(-2).text });
           await t.explain({
-            question: 'Which fact did AI believe, and what does that tell you about its memory?', min: 5, seen: transcript(changed),
+            question: 'Which fact did AI believe, and what does that tell you about its memory?', min: 5, note: true, seen: `The true fact he first told AI: ${thread[0].text}\nThe page after he changed it. ${transcript(changed)}`,
             hint: 'You never told AI the new “fact” yourself. You only changed the page.'
           });
           t.look('The page is the memory',
@@ -282,7 +282,7 @@ const lessons = [
         intro: 'Think of something you are in the middle of: a trip, a repair, a dispute. A new chat knows nothing about it.',
         run: async t => {
           const { answer } = await t.explain({
-            question: 'Write one message that gives a new chat all it needs to help you.', min: 12, max: 1000, note: true,
+            question: 'Write one message that gives a new chat all it needs to help you.', min: 12, max: 1000,
             help: 'Say what has happened so far and what you want now. Leave out names and account numbers.',
             hint: 'For a wedding hall: “I booked a hall for 200 guests on 12 March and paid ₹50,000. Now 260 are coming and the hall seats 220. List my options and what to ask the manager.”'
           });
@@ -329,7 +329,7 @@ const lessons = [
           if (!mine) t.text('This is a wrong answer that this same AI gave while the course was being built.');
           const result = await t.calculator(sum);
           await t.explain({
-            question: 'Who worked out the answer this time?', min: 2, seen: `${sumLines([sum])}\nThen with a tool: AI asked the calculator ${result.asked}. The calculator answered ${result.result}. AI wrote ${result.answer}.`,
+            question: 'Who worked out the answer this time?', min: 2, seen: `${sumLines([sum])}\nThen with a tool: AI asked the calculator ${commas(result.asked)}. The calculator answered ${commas(result.result)}. AI wrote ${commas(result.answer)}.`,
             hint: 'Read the three lines in order.'
           });
           t.look('AI can use tools',
@@ -377,7 +377,7 @@ const lessons = [
               'Send it. Look for links in the reply, or a **Sources** button.']
           });
           await t.explain({
-            question: 'Which website did it use?', min: 1, seen: thread ? `His question: ${thread[0].text}` : '',
+            question: 'Which website did it use?', min: 1, check: text => text.length < 3 ? 'Write the name of the website.' : '', seen: thread ? `His question: ${thread[0].text}` : '',
             hint: 'Tap a link or the Sources button and read the name of the site.'
           });
         }
@@ -411,7 +411,7 @@ const lessons = [
     skill: 'You can ask AI about a photo and you know what to check afterwards.',
     steps: [
       {
-        title: 'Show it a picture',
+        title: 'Ask about a photo',
         intro: 'Use something with writing on it: a bill, a medicine strip, a menu, a notice.',
         run: async t => {
           t.text('Cover names, account numbers and anything private before you take the photo.');
@@ -424,9 +424,9 @@ const lessons = [
       },
       {
         title: 'Ask what isn’t there',
-        intro: 'Ask about something the picture does not show. See if AI says so or makes something up.',
+        intro: 'Ask about something the photo does not show. See if AI says so or makes something up.',
         run: async t => {
-          const { practice, thread } = await t.picture({ label: 'Ask for something that is not in the picture', hint: 'On a menu, you could ask for the cook’s name. On a bill, ask for last month’s total.' });
+          const { practice, thread } = await t.picture({ label: 'Ask for something that is not in the photo', hint: 'On a menu, you could ask for the cook’s name. On a bill, ask for last month’s total.' });
           await t.explain({
             question: 'Did AI admit it could not see that, or did it guess?', min: 3, seen: `${practice ? noticeFacts : ''}${transcript(thread)}`,
             hint: 'Find the words in its reply that tell you.'
@@ -487,7 +487,7 @@ const lessons = [
           let thread;
           if (ideas) {
             thread = [{ role: 'user', text: ideas.question }, { role: 'assistant', text: saidSoFar(ideas.answers).slice(0, 1800) }];
-            t.thread('Your ideas so far', thread);
+            t.thread('Your ideas so far', [{ role: 'user', text: ideas.question }, ...ideas.answers.map(text => ({ role: 'assistant', text }))], false);
           } else {
             t.text('Your ideas are not on this device. Ask for some again.');
             thread = await t.ask({ label: 'What do you want ideas for?', min: 5, hint: 'For example: “Give me five short ideas for a garden on a small balcony.”' });
@@ -692,7 +692,7 @@ const lessons = [
     skill: 'You have something that runs by itself, and you know how to stop it.',
     steps: [
       {
-        title: 'Write it for an empty room',
+        title: 'Write a request that runs alone',
         intro: 'Choose something you would like ready for you every week. You will not be there to answer questions when it runs.',
         run: async t => {
           const { answer } = await t.explain({
@@ -794,7 +794,7 @@ const lessons = [
             question: 'What did AI do with the unusual part? Would you change anything?', min: 5, seen: routineWork(made),
             hint: 'Did it notice? Did it ask you, or quietly decide?'
           });
-          t.text('Your routine is in **My shortcuts**. Open it from the lessons page whenever you need it.');
+          t.text('Your routine is in **My routines**. Open it from the lessons page whenever you need it.');
         }
       },
       {
