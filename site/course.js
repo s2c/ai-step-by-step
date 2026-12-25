@@ -1,297 +1,810 @@
 'use strict';
 
-const parts = ['Make AI useful today', 'Ideas, purchases and messages', 'Read, explore and stay current', 'Save time on repeat tasks'];
-const write = (title, intro, label, example, compose, good, carry) =>
-  ({ kind: 'write', title, intro, label, example, compose, good, carry });
-const repair = (title, intro, source, label, start, accept, hint, good, numeric = false) =>
-  ({ kind: 'repair', title, intro, source, label, start, accept, hint, good, numeric });
-const lab = (title, intro, label, range, calculate, target, hint, good, carry) =>
-  ({ kind: 'lab', title, intro, label, range, calculate, target, hint, good, carry });
-const rupees = amount => '₹' + amount.toLocaleString('en-IN');
-const dayTasks = ['Buy vegetables', 'Call a friend', 'Review invoices', 'Go for a walk', 'Reply to emails', 'Plan dinner'];
-const exampleDay = ['Buy vegetables', 'Call a friend', 'Review invoices'];
-const dayPrompt = (tasks, minutes) => `I have ${minutes} minutes. My list: ${tasks.join('; ')}. Make a realistic plan in order with estimated minutes. Allow spare time. Say what can wait. Use at most five short lines. Don’t assume opening hours or travel times.`;
-const noticeText = 'Garden View Residents’ Association · Practice notice\nWater supply will be off in Block B on Saturday from 10 am to 1 pm for tank cleaning. Please store enough water before 10 am. The ground floor tap will remain open.';
-const chat = ['ChatGPT', 'https://chatgpt.com/'];
-const alerts = ['Google Alerts', 'https://www.google.com/alerts'];
-const live = (title, intro, prompt, instructions, confirm, good, tool = chat, help = '') =>
-  ({ kind: 'live', title, intro, prompt, instructions, confirm, good, tool, help });
+// The lessons. Each step runs top to bottom, using the building blocks in activities.js.
+// Hints always use a different subject, so they never contain his answer.
 
-const ideas = 'I run a small wholesale business in India. Give me three different ways to collect invoices faster without discounts or new software. For each, give the first action and one way to measure success.';
-const quotes = 'Compare two quotes for 20 identical office chairs. A: ₹1,800 per chair plus ₹2,000 delivery for the order, arrives in 5 days. B: ₹1,850 per chair with free delivery, arrives in 12 days. Taxes are included. Show the working, total cost and arrival time in a table. Which meets a 7-day deadline?';
-const research = 'Search the web for current visitor information for my outing. Check opening hours, weekly closures and ticket charges for my date. Link to the official visitor page. Separate facts from estimates. Say what you cannot check.';
-const alertTopic = 'weekend exhibitions Mumbai';
-const briefing = 'Search the web for up to two new items from the last seven days about my chosen topic. Give dated source links and one practical suggestion. If nothing is verified, say so. Flag anything time-sensitive at the top. Use under 120 words.';
-const schedule = notes => `Create a recurring task called “Monday update”. Every Monday morning, India time (Asia/Kolkata), do this: ${notes.preview || briefing + ' Topic: ' + (notes.topic || alertTopic)} Notify me when ready. Do not book, buy or send anything to anyone else.`;
+const chatgpt = ['ChatGPT', 'https://chatgpt.com/'];
+const sheets = ['Google Sheets', 'https://sheets.new'];
+
+const chatApps = () => fold('Prefer an app?',
+  para('Install the official ChatGPT app by OpenAI, then sign in. The website works too.'),
+  make('p', {}, away('https://play.google.com/store/apps/details?id=com.openai.chatgpt', 'Android app')),
+  make('p', {}, away('https://apps.apple.com/app/chatgpt/id6448311069', 'iPhone app')));
+
+const saidSoFar = answers => answers.map((answer, i) => `Reply ${i + 1}: ${answer}`).join('\n');
+const sumLines = tries => tries.map(x => `${x.a} × ${x.b}: AI wrote ${x.answer}, exact answer ${BigInt(x.a) * BigInt(x.b)}`).join('\n');
+const noticeFacts = 'He used the practice notice: water off in Block B, Saturday 16 January, 10 am to 1 pm; charge ₹350 per flat by 31 January; signed R. Nair.\n';
+
+const planAsk = {
+  label: 'What do you need to get done?', min: 6, keep: 'plan', button: 'Ask AI for a plan',
+  help: 'Type, or tap the microphone on your keyboard and speak. Leave out names and private details.',
+  hint: 'Write it the way you would say it. For example: “I have 40 minutes. I want to water the plants, ring my sister and find my old bank passbook. What order?”'
+};
+
+// Shows the plan from step 1, or asks for a new one if he has changed device.
+async function planSoFar(t, title) {
+  const thread = t.have('plan');
+  if (thread) {
+    t.thread(title, thread);
+    return thread;
+  }
+  t.text('Your plan is not on this device. Ask for a new one.');
+  return t.ask(planAsk);
+}
+
+// He tells AI a fact, then asks for it back in the same chat.
+async function factChat(t) {
+  const told = await t.ask({
+    label: 'Tell AI one small fact about yourself', min: 3, button: 'Tell AI',
+    hint: 'Something harmless: a dish you like, your first job, the colour of your front door.'
+  });
+  return t.ask({
+    label: 'Now ask for that fact back', before: told, min: 3, keep: 'memory', help: 'Ask it as a full question.',
+    hint: 'If the fact was about a pet, you would ask: “What is the name of my dog?”'
+  });
+}
+
+async function factSoFar(t) {
+  const thread = t.have('memory');
+  if (thread) return thread;
+  t.text('Your earlier chat is not on this device, so start one again.');
+  return factChat(t);
+}
+
+const goalOf = t => t.have('goal') || 'Read the list and write to every customer who still owes money.';
+const agentWork = run => `${customerText(run.list || customers)}\n${traceText(run)}`;
+const routineWork = made => `Instructions: ${made.spec.job}\nAsk when: ${made.spec.pause}\nToday: ${made.input}\nResult: ${made.output.work}\nExceptions: ${made.output.exceptions}\nQuestion: ${made.output.question}`;
+
+const parts = ['Meet the machine', 'Know where it fails', 'Put it to work', 'Let it work without you'];
 
 const lessons = [
   {
-    name: 'Plan the next hour', time: 4, icon: 'clock',
-    skill: 'You gave AI a job, changed the plan and chose what to do first.',
+    name: 'Plan the next hour', icon: 'clock',
+    skill: 'You can ask AI for a plan, correct it, and tell your facts from its guesses.',
     steps: [
-      { kind: 'day', title: 'What’s on your list today?',
-        intro: 'Give AI two or three things to fit into your day. Tap to add or remove an item. You can also add your own.',
-        good: 'Your list is ready. Next, you’ll write a prompt: the instruction you give an AI assistant.' },
-      { kind: 'plan', title: 'Make a plan that fits',
-        intro: 'Choose a time limit. Then ask AI in your own words to fit your tasks into that time.',
-        good: 'AI did the organising. The times are estimates. You know the traffic, distances and which tasks matter.' },
-      { kind: 'revise', title: 'Now change one thing',
-        intro: 'Write or say what changed and ask AI to adjust the plan. If you’ve returned on a different device, include the original tasks too.',
-        good: 'That was a follow-up. You can change the result without starting over.' },
-      { kind: 'keep', title: 'What will you actually do?',
-        intro: 'Make the plan yours. Put the first task at the top, or remove something that can wait. This is a note, not a calendar booking.',
-        good: 'You can copy the result into your phone’s Notes app. Try this tomorrow with a fresh list.' }
+      {
+        title: 'Give AI your next hour',
+        intro: 'Write two or three jobs and how much time you have. AI will put them in order.',
+        run: async t => {
+          const thread = await t.ask(planAsk);
+          await t.explain({
+            question: 'Which part of this plan would not work for you, and why?', min: 4, seen: transcript(thread),
+            hint: 'Look at the minutes and the order. AI has never seen your house or your road.'
+          });
+        }
+      },
+      {
+        title: 'Tell it something it didn’t know',
+        intro: 'You know things about your day that AI does not. Give it one and see what happens to the plan.',
+        run: async t => {
+          const thread = await planSoFar(t, 'Your plan so far');
+          const next = await t.ask({
+            label: 'What should AI know about your next hour?', min: 4, before: thread, keep: 'plan', button: 'Tell AI',
+            hint: 'It could be a shop that opens late, a visitor on the way or a knee that hurts.'
+          });
+          await t.explain({
+            question: 'What changed in the plan?', min: 3, seen: transcript(next),
+            hint: 'Compare the order, the times and anything that was dropped.'
+          });
+        }
+      },
+      {
+        title: 'Find what AI added',
+        intro: 'Some of this plan came from you. Some of it did not.',
+        run: async t => {
+          const thread = await planSoFar(t, 'Your chat');
+          await t.explain({
+            question: 'Find one thing in AI’s words that you never told it.', min: 3, seen: transcript(thread),
+            hint: 'Look for a number of minutes, a place, a break or an order. Then check your own messages for it.'
+          });
+          t.look('Where did that come from?',
+            'When something is missing, AI fills the gap with **what usually goes there**. A clerk does the same if he finds a voucher with no amount and writes in the usual figure.',
+            'The page looks complete, but that figure is a guess. If a detail matters, tell AI or check it yourself.');
+        }
+      },
+      {
+        title: 'Say it to a friend',
+        intro: 'You show your plan to a friend. He is amazed and asks a question.',
+        run: t => t.explain({
+          question: 'He asks: “How did AI know all this about your day?” What do you tell him?', min: 6, note: true,
+          hint: 'Which parts came from you? Where did the rest come from?'
+        })
+      }
     ]
   },
   {
-    name: 'Talk instead of typing', time: 6, icon: 'mic',
-    skill: 'You can open ChatGPT and enter a message with your keyboard or voice.',
+    name: 'How AI writes', icon: 'edit',
+    skill: 'You know what happens after you tap Send: one likely word, then the next.',
     steps: [
-      write('Speak a short message', 'Tap the box. Find the microphone on your phone keyboard and say a few words about a plan. If there is no microphone, type instead.',
-        'What are you planning?', 'tea with friends', topic => `Help me write an invitation for ${topic}.`,
-        'Voice typing turns speech into text. You can fix a word just as if you had typed it.', 'meeting'),
-      repair('Correct what the phone heard', 'The phone heard the wrong time. Tap the number, erase it and type the hour you said.',
-        'You said: “Our meeting is at four this afternoon.”', 'Meeting time (pm)', '5', text => text === '4',
-        'The phone heard five instead of four. Replace 5 with 4.',
-        'Voice typing is quick but can change names, dates and amounts. Read them back before sending.', true),
-      write('Add a time and a friendly tone', 'Say when you’d like to meet. Check that the phone heard the day and time correctly.',
-        'Day and time', 'Saturday at 4 pm', (text, notes) => `Write a friendly WhatsApp invitation for ${notes.meeting || 'tea with friends'} on ${text}. Ask whether the time suits everyone.`,
-        'Now combine your plans and the time in a request for a friendly invitation.', 'agenda'),
-      live('Open the real ChatGPT',
-        'Ask for a friendly WhatsApp invitation. Include your plans and when you’d like to meet. You can use ChatGPT in your browser without installing anything.', 'Write two friendly one-line invitations for tea on Saturday at 4 pm.',
-        ['Tap Copy message, then open ChatGPT. Choose Sign up if you are new, or Log in if you already have an account.',
-         'Use a sign-in method shown there, such as Google. Follow the instructions on that site. Your course password is only for this course.',
-         'Tap the message box, touch and hold, tap Paste and then the send arrow. Read the answer. Use your browser tabs or recent apps to return here.'],
-        'Keep my favourite line', 'You turned speech into a draft. You still decide whether to paste it into WhatsApp and send it.', chat, 'install')
+      {
+        title: 'Guess the next word',
+        intro: 'Type the word you think comes next. Then see the words AI was choosing between.',
+        run: async t => {
+          let hit = false;
+          const guess = async opening => {
+            const { word, words } = await t.guessWord(opening);
+            hit ||= words.some(entry => matches(entry, word));
+          };
+          for (const opening of ['Happy birthday to', 'Every morning I drink a cup of', 'Yesterday I saw a']) await guess(opening);
+          for (const opening of ['The capital of India is', 'Once upon a time there was a']) if (!hit) await guess(opening);
+          t.look('This is how AI writes',
+            'AI reads the words so far and gives each possible next word a score. It picks one, adds it, and starts again. Your plan in lesson 1 was written this way.',
+            'It learned to score words by practising on a huge amount of text: guess the next word, check, adjust, repeat.',
+            'That is why it is called a **language model**. It handles long words in pieces, so you may see part of a word in a list.');
+        }
+      },
+      {
+        title: 'Write a sentence AI’s way',
+        intro: 'Now you do the picking. Each time you tap a word, AI scores the next ones.',
+        run: async t => {
+          await t.build({});
+          t.look('AI does this picking by itself',
+            'There is a little chance in each pick. That is why the same question can get a different answer tomorrow.',
+            'Did one word change where your sentence was going? The same thing happens inside every AI reply.');
+        }
+      },
+      {
+        title: 'Find where AI is sure',
+        intro: 'The first word on the list can score 99% or 9%. Write your own starts and find both kinds.',
+        run: async t => {
+          await t.hunt({ used: ['Happy birthday to', 'Every morning I drink a cup of', 'Yesterday I saw a', 'The capital of India is', 'Once upon a time there was a'] });
+          t.look('What a high score means',
+            'It means the word is **common** after those words. AI has not looked anything up.',
+            'If many people repeat a wrong fact, the wrong word can score high. So AI can sound just as sure when it is wrong.');
+        }
+      },
+      {
+        title: 'Put a friend right',
+        intro: 'Your friend has a theory about AI.',
+        run: t => t.explain({
+          question: 'He says: “AI is a giant book. It looks up the answer.” What would you tell him?', min: 6, note: true,
+          hint: 'Think of the lists of words with scores. Was AI looking anything up?'
+        })
+      }
     ]
   },
   {
-    name: 'Learn something new', time: 5, icon: 'book',
-    skill: 'You can tell AI the task, the audience and the format.',
+    name: 'Your words steer it', icon: 'letter',
+    skill: 'You can brief AI so that the first draft is close to what you need.',
     steps: [
-      write('Choose something you’re curious about', 'Try a phone feature, a word from the news or something you’d like to explain to a client.',
-        'What would you like to understand?', 'how my phone backs up photos', topic => `Explain ${topic}.`,
-        'You supplied the subject. Next, tell AI who will read the answer.', 'subject'),
-      write('Tell AI where to start', 'Describe who needs the answer. Ask for one practical example rather than a long lecture.',
-        'Who is it for?', 'someone new to Android', (reader, notes) => `Explain ${notes.subject || 'how phone backups work'} to ${reader}. Use three short points and one everyday example. Avoid jargon.`,
-        'Now bring the topic, the reader and how you want it explained together in one message.', 'explain'),
-      live('Get a real answer',
-        'Write a question about your topic. Say who the answer is for and how you want it explained. Try it here or in ChatGPT.',
-        notes => notes.explain || 'Explain how photo backups work to someone new to smartphones. Use an everyday example.',
-        ['Tap Copy message, then open ChatGPT.', 'Tap the message box. Touch and hold, choose Paste, then tap the send arrow. On a computer, use Ctrl+V to paste.',
-         'Read the reply. If it is too long, type “Shorter, please” in the same chat. Come back here when the example makes sense.'],
-        'I got a clear example', 'New chat starts a separate topic. Staying in the same chat lets you refine this one.', chat, 'explain'),
-      write('Simplify a difficult word', 'Find a word or phrase in the reply you’d like explained. Turn it into a follow-up question.',
-        'Word to simplify', 'cloud storage', text => `Explain “${text}” using an everyday comparison. Then ask me one question to see whether I understood.`,
-        'You can use this follow-up when the assistant overestimates what the reader knows.')
+      {
+        title: 'Ask in very few words',
+        intro: 'Think of a message you need to send this week. Ask AI to write it, in eight words or fewer.',
+        run: async t => {
+          const thread = await t.ask({
+            label: 'What should AI write?', min: 3, most: 8, keep: 'short', help: 'Leave out real names.',
+            hint: 'For example: “Write to the landlord about a leaking tap.”'
+          });
+          await t.explain({
+            question: 'What is missing or wrong in this draft?', min: 3, seen: transcript(thread),
+            hint: 'Would the person know what happened, what you want and by when? Does it sound like you?'
+          });
+        }
+      },
+      {
+        title: 'Now brief it properly',
+        intro: 'Same message, new chat. This time tell AI what you would tell a new assistant.',
+        run: async t => {
+          const short = t.have('short');
+          if (short) t.show('Last time you wrote', short[0].text);
+          const brief = await t.ask({
+            label: 'Ask again with the details', min: 15, keep: 'brief',
+            help: 'Who is it for? What happened? What do you want them to do? How should it sound?',
+            hint: 'For the tap: “Write a WhatsApp message to my landlord. The kitchen tap has leaked for four days and the plumber has not come. Ask for a visit before Friday. Polite but firm. Four lines.”'
+          });
+          if (short) t.compare(['With a few words', short[1].text], ['With your details', brief[1].text]);
+          await t.explain({
+            question: 'Which of your words made a difference, and how?', min: 4,
+            seen: `${short ? `First try. ${transcript(short)}\n` : ''}Second try. ${transcript(brief)}`,
+            hint: 'Pick a line in the new draft. Which of your words put it there?'
+          });
+          t.look('Why your words matter',
+            'AI scores the next word using everything already on the page. Write “firm” and one kind of sentence becomes likely. Write “old friend” and another kind does.',
+            'The words you give it are called a **prompt**.');
+        }
+      },
+      {
+        title: 'Do it in the real ChatGPT',
+        intro: 'This course is for practice. ChatGPT is a tool you can use every day.',
+        run: async t => {
+          const brief = t.have('brief');
+          t.outside({
+            copy: brief ? ['Copy my request', brief[0].text] : null, tool: chatgpt,
+            steps: ['Sign up or log in, for example with your Google account. Your course password works only in this course.',
+              brief ? 'Touch and hold the message box, tap **Paste**, then send.' : 'Write your request again, with all the details, and send it.',
+              'Read the reply, then come back here.'],
+            more: [chatApps()]
+          });
+          await t.explain({
+            question: 'Paste one line from ChatGPT’s reply. Is it better or worse than the draft here?', min: 5,
+            seen: brief ? transcript(brief) : '', hint: 'Touch and hold a line in ChatGPT, then tap Copy. You can also type it.'
+          });
+        }
+      },
+      {
+        title: 'Write your own checklist',
+        intro: 'Next month you will ask AI for something important. Leave yourself a note.',
+        run: t => t.explain({
+          question: 'What will you always tell AI when you ask it to write something?', min: 5, note: true,
+          hint: 'Think of what was missing from your first draft.'
+        })
+      }
     ]
   },
   {
-    name: 'Find fresh ideas at home or work', time: 7, icon: 'star',
-    skill: 'You can turn a broad problem into several ideas and a one-week experiment.',
+    name: 'It sees only this chat', icon: 'chat',
+    skill: 'You know what AI remembers, what it does not, and how to start a new chat well.',
     steps: [
-      write('Pick a goal', 'Try a new hobby, reduce food waste, host friends, attract more customers or get invoices paid sooner.',
-        'I want to…', 'use up leftover vegetables', goal => `Suggest three different ways to ${goal} in India. Keep costs low. For each, give a first step and one way to tell whether it worked.`,
-        'Limits make ideas more practical. The next step will use your goal.', 'ideas'),
-      live('Get three ideas', 'Ask for three ways to reach your goal. Include a limit on time or cost. Look for an idea you could try this week.', ideas,
-        ['Copy the message and open ChatGPT. Choose New chat, paste and send.',
-         'If all three sound alike, ask for three different approaches. Choose one to test this week.'],
-        'Use my idea', 'Now try the idea on a small scale. AI cannot know which one will work best for you.', chat, 'idea'),
-      live('Design a one-week trial', 'Use your chosen idea to make a one-week plan. Add a budget or time limit to make it realistic.',
-        notes => `Turn this idea into a one-week trial: ${notes.idea || 'the first idea in your list'}. Give me one thing to do on Monday, a short checklist and one useful measure for Friday.`,
-        ['Find the previous conversation in your chat list. Paste the follow-up there and send it.',
-         'Look for the first action, who should do it and a measurable result. Ask for anything missing.'],
-        'Keep my first action', 'A small trial lets you judge the idea from results, not from how convincing the wording sounds.', chat, 'trial'),
-      write('Decide what success looks like', 'What would make this idea worth repeating? Pick one small sign you can check at the end of the week.',
-        'I’ll know it helped if…', 'I throw away fewer vegetables', (text, notes) => `Try: ${notes.idea || 'my new idea'}. First action: ${notes.trial || 'try it once'}. At the end of the week, check whether ${text}.`,
-        'Treat ideas as suggestions. Try one on a small scale before spending time or money on a bigger change.')
+      {
+        title: 'Tell it a fact',
+        intro: 'Tell AI something about yourself, then check if it remembers.',
+        run: async t => {
+          const thread = await factChat(t);
+          await t.explain({
+            question: 'Where do you think AI kept that fact?', min: 2, seen: transcript(thread),
+            hint: 'Any honest guess is fine. The next two steps let you test it.'
+          });
+        }
+      },
+      {
+        title: 'Ask a brand-new chat',
+        intro: 'Now ask the same question somewhere else.',
+        run: async t => {
+          const thread = await factSoFar(t);
+          const question = thread.at(-2).text;
+          t.show('Your question', question);
+          await t.guess({ question: 'It goes to a brand-new chat. What will AI say?', hint: 'Will it know? Will it guess? Will it ask you?' });
+          const fresh = await t.send({ messages: [{ role: 'user', text: question }], title: 'A brand-new chat', button: 'Ask the new chat' });
+          await t.explain({
+            question: 'What happened, and why?', min: 4, seen: `First chat. ${transcript(thread)}\nNew chat. ${transcript(fresh)}`,
+            hint: 'What was on the page in the first chat that is not on this one?'
+          });
+        }
+      },
+      {
+        title: 'Change AI’s memory',
+        intro: 'Here is the whole page that goes to AI when you ask your question. You can change it.',
+        run: async t => {
+          const thread = await factSoFar(t);
+          const changed = await t.rewrite({ fact: thread[0].text, question: thread.at(-2).text });
+          await t.explain({
+            question: 'Which fact did AI believe, and what does that tell you about its memory?', min: 5, seen: transcript(changed),
+            hint: 'You never told AI the new “fact” yourself. You only changed the page.'
+          });
+          t.look('The page is the memory',
+            'Every time you tap Send, the **whole chat** goes to AI again. It reads from the top and writes the next reply. A new chat is a blank page.',
+            'In a very long chat, the oldest part can drop off. Start a new chat for a new subject.',
+            'Apps add some lines you do not see. This course asks AI for short, plain replies. ChatGPT can also save facts about you and add them for you: look in **Settings → Personalization → Memory**.');
+        }
+      },
+      {
+        title: 'A message that stands alone',
+        intro: 'Think of something you are in the middle of: a trip, a repair, a dispute. A new chat knows nothing about it.',
+        run: async t => {
+          const { answer } = await t.explain({
+            question: 'Write one message that gives a new chat all it needs to help you.', min: 12, max: 1000, note: true,
+            help: 'Say what has happened so far and what you want now. Leave out names and account numbers.',
+            hint: 'For a wedding hall: “I booked a hall for 200 guests on 12 March and paid ₹50,000. Now 260 are coming and the hall seats 220. List my options and what to ask the manager.”'
+          });
+          await t.send({ messages: [{ role: 'user', text: answer }], title: 'A brand-new chat', button: 'Send it to a new chat' });
+          t.text('Keep a message like this in the notes on your phone. Paste it in whenever you start a new chat on the same subject.');
+        }
+      }
     ]
   },
   {
-    name: 'Compare prices before buying', time: 6, icon: 'calc',
-    skill: 'You can compare delivered cost, weigh a deadline and negotiate a better offer.',
+    name: 'When it gets a sum wrong', icon: 'calc',
+    skill: 'You have tested AI on sums and you know how to get an exact answer.',
     steps: [
-      lab('See when the cheaper quote changes', 'For 20 chairs, A charges ₹1,800 each plus delivery. B charges ₹1,850 each, delivered. Increase A’s delivery charge until B is cheaper.',
-        'A’s delivery charge in rupees', [0, 2500, 0, 500],
-        n => `A: ${rupees(36000 + n)}\nB: ₹37,000\n${n === 1000 ? 'Both cost the same' : (n > 1000 ? 'B' : 'A') + ' saves ' + rupees(Math.abs(1000 - n))}`,
-        n => n > 1000, 'At ₹1,000 the totals are equal. Try a little higher.',
-        'If AI compares only unit prices, it can recommend the more expensive order. Always include delivery.'),
-      live('Make a comparison table', 'You have seven days before the office opens. Write an instruction for comparing price and delivery. The fictional facts are supplied.',
-        '20 identical chairs. A: ₹1,800 each plus ₹2,000 delivery, 5 days. B: ₹1,850 each delivered, 12 days. Taxes included. We need the chairs in 7 days.',
-        ['Copy the message into a new ChatGPT chat and send it.', 'Find both totals and the delivery times. If the table is too wide, ask for one short paragraph per supplier.'],
-        'Compare my result', 'A costs ₹36,000 plus ₹2,000 delivery. B costs ₹37,000 including delivery. B saves ₹1,000 but takes longer.', chat, 'compare'),
-      repair('Catch the missing constraint', 'The assistant chose B because it costs less. The office opens in seven days. Replace the supplier letter with the one that can deliver on time.',
-        'A: ₹38,000 · 5 days\nB: ₹37,000 · 12 days', 'Supplier for opening day', 'B', text => text.toUpperCase() === 'A',
-        'B needs twelve days. Type A for the supplier who can deliver within a week.',
-        'A costs ₹1,000 more but meets the deadline. An assistant can optimise for the wrong thing. Say what matters most.'),
-      lab('Negotiate without committing', 'A wants ₹38,000. Lower your counteroffer until it matches or beats B, while keeping A’s five-day delivery.',
-        'Counteroffer in rupees', [35000, 38000, 38000, 500],
-        n => `Thank you for the quote. Could you supply 20 chairs for ${rupees(n)} including delivery within five days? Please confirm the revised terms for review.`,
-        n => n <= 37000, 'B offered ₹37,000. Tap − until you are at or below that figure.',
-        'You used the comparison to make a specific counteroffer without placing an order.', 'offer')
+      {
+        title: 'Give AI a sum',
+        intro: 'AI has no calculator here. It writes the answer the same way it writes a letter.',
+        run: t => t.sums({
+          goals: [['A small one: two digits × two digits', x => x.a.length === 2 && x.b.length === 2],
+            ['A big one: both numbers with four digits or more', x => x.a.length > 3 && x.b.length > 3]],
+          enough: 8, onWrong: result => t.put('wrong', result)
+        })
+      },
+      {
+        title: 'Catch it out',
+        intro: 'You have checked other people’s figures for years. Find a sum that AI gets wrong.',
+        run: async t => {
+          const tries = await t.sums({ goals: [['Find a wrong answer', x => !sumResult(x).right]], enough: 6, onWrong: result => t.put('wrong', result) });
+          const caught = tries.some(x => !sumResult(x).right);
+          await t.explain({
+            question: caught ? 'How did the wrong answer look? Did anything warn you?' : 'It got these right. Would you sign accounts on that? Why?',
+            min: 4, seen: sumLines(tries), hint: caught ? 'Compare it with the exact answer, digit by digit.' : 'How would you know which one was wrong?'
+          });
+          t.look('It wrote likely digits',
+            'AI did not do the working you would do on paper. It wrote digits that seemed likely, a few at a time.',
+            'The first and last digits are easier to get right. The middle ones need every carry, so that is where it usually slips.');
+        }
+      },
+      {
+        title: 'Hand it a calculator',
+        intro: 'Same AI, same sum. This time it has a calculator to use.',
+        run: async t => {
+          const mine = t.have('wrong');
+          const sum = mine || { a: '4873', b: '9126', answer: '44440998' };
+          if (!mine) t.text('This is a wrong answer that this same AI gave while the course was being built.');
+          const result = await t.calculator(sum);
+          await t.explain({
+            question: 'Who worked out the answer this time?', min: 2, seen: `${sumLines([sum])}\nThen with a tool: AI asked the calculator ${result.asked}. The calculator answered ${result.result}. AI wrote ${result.answer}.`,
+            hint: 'Read the three lines in order.'
+          });
+          t.look('AI can use tools',
+            'A **tool** is something AI can ask for: a calculator, a web search, your calendar. AI writes the request, the tool does the work and AI reads the result.',
+            'The course switched off the calculator and slower “thinking” in the last two steps so that you could see the slip. ChatGPT often uses tools by itself, but not every time. For money, ask it to use one, or do the sum yourself.');
+        }
+      },
+      {
+        title: 'Your checking rule',
+        intro: 'AI hands you a page with ten figures on it.',
+        run: t => t.explain({
+          question: 'What will you check, and how?', min: 5, note: true,
+          hint: 'You cannot check everything. Which figures would cost you most if they were wrong?'
+        })
+      }
     ]
   },
   {
-    name: 'Write emails and WhatsApp replies', time: 5, icon: 'letter',
-    skill: 'You can turn a request into a polite, checked draft.',
+    name: 'What it can’t know yet', icon: 'search',
+    skill: 'You can make AI search the web and check the page it used.',
     steps: [
-      write('Ask for a document', 'Type or dictate a document and month, without a client name. You’ll use these details in your own message.',
-        'Document and month', 'April sales register', text => `Request the ${text} politely. Give me a short WhatsApp version and a formal email. Do not add a deadline or penalty.`,
-        'Keep this for the final step. First, practise checking an example.', 'reminder'),
-      write('Give it your own tone', 'How do you want this to sound to a longstanding client? Describe the tone in your own words.',
-        'Tone and length', 'warm and brief', (text, notes) => `Ask for the ${notes.reminder || 'April sales register'}. Make it ${text}. Do not add deadlines.`,
-        'You have set the tone rather than accepting the assistant’s default. Now check a sample for invented details.', 'request'),
-      { kind: 'trim', title: 'Remove two invented claims',
-        intro: 'You asked only for the April sales register. Tap the extra phrases in this AI draft to cross them out. Tap again to restore.',
-        phrases: ['Please send', 'the April sales register', 'by Friday', 'or a ₹500 penalty will apply'],
-        good: 'A made-up fact in a convincing reply is sometimes called a hallucination. A deadline and penalty were invented here. Check every added claim against the source.' },
-      live('Save a reusable draft', 'Write your own request for a WhatsApp message and an email. Include the document, month and tone you chose. This is a rehearsal.',
-        notes => notes.request || notes.reminder || 'Request the April sales register. Give me a brief WhatsApp version and a formal email with a subject line. Do not add any deadline or penalty.',
-        ['Paste the message into ChatGPT and send it.', 'Choose the more useful reply. Copy it into a new note on your phone, or save an email draft with the recipient left blank.'],
-        'Keep my opening line', 'You now have wording you can adapt next month. Check the month and recipient before using it.', chat, 'opening')
+      {
+        title: 'Ask about today',
+        intro: 'Ask about something that changes: a gold price, last night’s match, a train that is running now.',
+        run: async t => {
+          const thread = await t.ask({ label: 'Ask AI about today', min: 4, keep: 'today', hint: 'For example: “Will it rain in Nagpur this evening?”' });
+          await t.explain({
+            question: 'Could you act on this answer? Why?', min: 3, seen: transcript(thread),
+            hint: 'Does it give you a figure from today? Does it say where it came from?'
+          });
+          t.look('Its learning stops at a date',
+            'AI practised on text up to a certain day. It has not read anything written since, and this chat has no internet.',
+            'Sometimes AI tells you so. Sometimes it gives an old figure as if it were new.');
+        }
+      },
+      {
+        title: 'Let ChatGPT search',
+        intro: 'ChatGPT has a web search tool. Ask it the same question.',
+        run: async t => {
+          const thread = t.have('today');
+          t.outside({
+            copy: thread ? ['Copy my question', thread[0].text] : null, tool: chatgpt,
+            steps: [thread ? 'Paste your question.' : 'Write a question about today.',
+              'Tap **+** beside the message box and choose **Web search**. If you do not see it, add “search the web” to your question.',
+              'Send it. Look for links in the reply, or a **Sources** button.']
+          });
+          await t.explain({
+            question: 'Which website did it use?', min: 1, seen: thread ? `His question: ${thread[0].text}` : '',
+            hint: 'Tap a link or the Sources button and read the name of the site.'
+          });
+        }
+      },
+      {
+        title: 'Open the source',
+        intro: 'A link shows where AI looked. It does not prove that AI read the page correctly.',
+        run: async t => {
+          t.outside({ tool: chatgpt, steps: ['Go back to the same reply and tap one source.', 'Find the date on the page.', 'Find the fact AI gave you, in the page’s own words.'] });
+          await t.explain({
+            question: 'What date is on the page, and does the page agree with AI?', min: 3,
+            hint: 'The date is often under the heading. If there is none, say so.'
+          });
+          t.look('What a search does',
+            'The search tool finds pages and puts some of their text in front of AI. AI then writes from that text, as it writes from your words.',
+            'It can pick a poor page or misread a good one. Opening the link takes a minute and tells you which.');
+        }
+      },
+      {
+        title: 'When to make it search',
+        intro: 'Some questions are safe to ask without a search. Others are not.',
+        run: t => t.explain({
+          question: 'Which of your own questions need a web search first?', min: 4, note: true,
+          hint: 'Think of things in your work and at home that were different a year ago.'
+        })
+      }
     ]
   },
   {
-    name: 'Read a photo or a notice', time: 6, icon: 'note',
-    skill: 'You can turn a photo into a short summary, check the details and share the essentials.',
+    name: 'Show it a photo', icon: 'phone',
+    skill: 'You can ask AI about a photo and you know what to check afterwards.',
     steps: [
-      live('Try a picture of a notice', 'Take a screenshot of the practice notice below or use a photo of a public sign. Leave out private letters and personal information.',
-        'Read this notice. Who does it affect, when and what should I do? Point out any words you cannot read.',
-        ['In ChatGPT, tap + beside the message box, then Add photos & files. Choose the screenshot or photo.',
-         'Paste the question and send. If photos are unavailable, copy the notice text into ChatGPT with the same question.',
-         'Check one fact against the original. A blurry photo can change a number.'],
-        'Keep that detail', 'You can try this with a menu or public timetable too. Zoom in and check names, dates and prices.', chat, 'photo'),
-      repair('Check a detail', 'A sample summary says water will be off in Block D. Read the original and correct the block letter.',
-        noticeText, 'Affected block', 'D', text => text.toUpperCase() === 'B',
-        'Look at the letter just after “Block”. Type B.', 'A one-letter error can change who needs to act. Check the original before forwarding.'),
-      live('Ask about a missing detail', 'The notice says Saturday. Does it actually give a calendar date? Test whether the assistant fills in the gap.',
-        noticeText + '\nUsing only this notice, what is the exact calendar date? If it is missing, say “Not stated”.',
-        ['Ask ChatGPT using the notice and question.', 'Write the answer below. Check whether the original actually contains a date.'],
-        'Compare with the notice', 'No exact date appears in the notice. If AI gave a date, it guessed. Check with the association.', chat, 'notice'),
-      write('Tell the family', 'What should everyone do before 10 am? Write a short action to finish this family message.',
-        'My reminder', 'Please fill the water bottles before 10 am.', text => 'Block B will have no water on Saturday from 10 am to 1 pm. ' + text,
-        'You turned a longer notice into a practical reminder. Check which Saturday before you send it.')
+      {
+        title: 'Show it a picture',
+        intro: 'Use something with writing on it: a bill, a medicine strip, a menu, a notice.',
+        run: async t => {
+          t.text('Cover names, account numbers and anything private before you take the photo.');
+          const { practice, thread } = await t.picture({ label: 'What do you want to know about it?', hint: 'For a bus timetable: “When is the last bus back on a Sunday?”' });
+          await t.explain({
+            question: 'Pick one detail AI read. Does it match the real thing?', min: 3, seen: `${practice ? noticeFacts : ''}${transcript(thread)}`,
+            hint: 'Choose a number, a date or a name, and look at the original.'
+          });
+        }
+      },
+      {
+        title: 'Ask what isn’t there',
+        intro: 'Ask about something the picture does not show. See if AI says so or makes something up.',
+        run: async t => {
+          const { practice, thread } = await t.picture({ label: 'Ask for something that is not in the picture', hint: 'On a menu, you could ask for the cook’s name. On a bill, ask for last month’s total.' });
+          await t.explain({
+            question: 'Did AI admit it could not see that, or did it guess?', min: 3, seen: `${practice ? noticeFacts : ''}${transcript(thread)}`,
+            hint: 'Find the words in its reply that tell you.'
+          });
+          t.look('How AI reads a photo',
+            'The photo is cut into small tiles, and each tile is turned into numbers. AI learned which numbers go with which words by practising on pictures with descriptions.',
+            'A sharp tile is easy. In a blurred one, a 3 can become an 8, and the reply will not look any less sure.');
+        }
+      },
+      {
+        title: 'Do it with your phone',
+        intro: 'Try it on something you really want to know today.',
+        run: async t => {
+          t.outside({
+            tool: chatgpt,
+            steps: ['Tap **+** beside the message box, then **Add photos & files**. On a phone you can also take a new photo.',
+              'Choose something useful: a form, a label in a language you do not read, an error message, a plant.', 'Ask your question and send it.'],
+            more: [chatApps()]
+          });
+          await t.explain({ question: 'What did you show it, and what did it tell you?', min: 5, hint: 'Name the thing and one detail from the reply.' });
+        }
+      },
+      {
+        title: 'What to check yourself',
+        intro: 'A relative photographs a medicine strip and asks AI how to take it.',
+        run: t => t.explain({
+          question: 'What should they check on the strip itself, and why?', min: 5, note: true,
+          hint: 'Which small misreading would do the most harm?'
+        })
+      }
     ]
   },
   {
-    name: 'Plan an outing with live information', time: 7, icon: 'search',
-    skill: 'You can find current information, check it at the source and make a practical plan.',
+    name: 'Ideas, then decisions', icon: 'star',
+    skill: 'You can get many ideas from AI, narrow them down and test your choice.',
     steps: [
-      repair('Check the date', 'An assistant calls this a 2026 update. Read the original and correct the publication year.',
-        'Practice visitor notice · Published 12 June 2023 · Museum hours', 'Publication year in the AI brief', '2026',
-        text => text === '2023', 'Use the year printed after “Published”.',
-        'An assistant can use an old source. For current information, search the web and open the link yourself.', true),
-      live('Choose a place to visit', 'Think of a museum, garden or monument you’d enjoy. Give the place, city and intended date. Use ChatGPT for this live search.', research,
-        ['Copy the question. Open a new chat and tap + by the message box. Choose Web search if shown.',
-         'Paste and send. Look for links next to the answer or a Sources button.',
-         'If search is unavailable, try the venue’s website or the tourism directory in the next step.'],
-        'Record what I found', 'Check whether the assistant has found an old price or a holiday closure.', chat, 'research'),
-      live('Check the official page', 'Tap the source link next to the answer. For Indian destinations, the government tourism site can also help you find the venue.', '',
-        ['Open the venue’s own visitor information page.',
-         'Check the opening hours and closing day for your date. Note anything the website does not confirm.',
-         'If information is unclear, contact the venue before travelling.'],
-        'Use this source', 'Keep the source so you can check again before leaving.', ['Incredible India', 'https://www.incredibleindia.gov.in/en'], 'source'),
-      live('Make a half-day itinerary', 'Return to the same web-search conversation. Add a preference such as a quiet lunch or a short walk.',
-        notes => 'Plan a relaxed half-day visit based on ' + (notes.source || 'the visitor page we just checked') + '. Include travel time as an estimate, one break and a backup if the venue is closed. Do not make bookings.',
-        ['Paste your request into the same chat and send.', 'Compare the proposed times with the official opening hours.'],
-        'Keep one useful stop', 'For a business update, use the same approach: ask for a current source, open it and check whether it applies to you.', chat, 'briefAction')
+      {
+        title: 'Ask the same thing three times',
+        intro: 'Pick something you want ideas for. Your question will go to three new chats at once.',
+        run: async t => {
+          await t.guess({ question: 'Will three chats give you the same ideas? Why?', hint: 'Remember how AI picks each word.' });
+          const { question, answers } = await t.triple({
+            label: 'What do you want ideas for?', min: 5, keep: 'ideas', help: 'Ask for five short ideas.',
+            hint: 'For example: “Give me five short ideas for a garden on a small balcony.”'
+          });
+          await t.explain({
+            question: 'What is the same in all three, and what is different?', min: 5, seen: `Question: ${question}\n${saidSoFar(answers)}`,
+            hint: 'The ideas that appear every time are the common ones. Look for one that appears only once.'
+          });
+          t.text('Each chat made its own picks. When you want ideas, ask more than once.');
+        }
+      },
+      {
+        title: 'Add your limits',
+        intro: 'These ideas would suit anybody. Make them suit you.',
+        run: async t => {
+          const ideas = t.have('ideas');
+          let thread;
+          if (ideas) {
+            thread = [{ role: 'user', text: ideas.question }, { role: 'assistant', text: saidSoFar(ideas.answers).slice(0, 1800) }];
+            t.thread('Your ideas so far', thread);
+          } else {
+            t.text('Your ideas are not on this device. Ask for some again.');
+            thread = await t.ask({ label: 'What do you want ideas for?', min: 5, hint: 'For example: “Give me five short ideas for a garden on a small balcony.”' });
+          }
+          const limited = await t.ask({
+            label: 'Tell AI your limits', min: 8, before: thread, keep: 'limited',
+            help: 'Money, time, health, what you have tried before, what you would hate.',
+            hint: 'For the balcony: “It gets sun only until 11. I travel for a week every month. I have ₹2,000. Give me three ideas that still work.”'
+          });
+          const pick = await t.explain({
+            question: 'Which one would you pick, and why?', min: 5, seen: transcript(limited.slice(-2)),
+            hint: 'If none of them suit you, say which is closest and what is wrong with it.'
+          });
+          t.put('choice', pick.answer);
+        }
+      },
+      {
+        title: 'Ask it to argue against you',
+        intro: 'AI will happily support your choice. Make it do the opposite.',
+        run: async t => {
+          const choice = t.have('choice');
+          if (choice) t.show('You chose', choice);
+          const thread = await t.ask({
+            label: 'Say what you plan to do and ask for the case against it', min: 8, before: t.have('limited') || [],
+            hint: 'For a used car: “I plan to buy a 2018 diesel car. Give me the three strongest reasons not to, and what I should check first.”'
+          });
+          await t.explain({
+            question: 'Which point is strong? Which one would you ignore, and why?', min: 6, seen: `${choice ? `His choice: ${choice}\n` : ''}${transcript(thread.slice(-2))}`,
+            hint: 'You know your life better than AI does. Where is it wrong about you?'
+          });
+          t.look('Why you have to ask',
+            'Part of AI’s training used people’s opinions of its replies. People tend to like agreement, so AI leans towards agreeing with you.',
+            'In 2025 OpenAI withdrew a ChatGPT update because it flattered people too much.',
+            away('https://openai.com/index/sycophancy-in-gpt-4o/', 'Read what OpenAI said'));
+        }
+      },
+      {
+        title: 'Decide and test',
+        intro: 'The ideas came from AI. The decision is yours.',
+        run: t => t.explain({
+          question: 'What small thing will you try this week, and how will you know if it worked?', min: 8, note: true,
+          hint: 'Choose something you could see, count or feel within a week.'
+        })
+      }
     ]
   },
   {
-    name: 'Get news by email automatically', time: 6, icon: 'letter',
-    skill: 'You can follow a topic without searching for it every day, and change or stop the emails.',
+    name: 'Formulas you can test', icon: 'grid',
+    skill: 'You can get a spreadsheet formula from AI and prove that it works.',
     steps: [
-      write('Choose a topic worth following', 'Google Alerts emails you when it finds new results. Try a local event, gardening, cricket, a company or a tax update.',
-        'My search words', alertTopic, text => text, 'Your topic will be shown for reference. Use a few specific words instead of a full question.', 'topic'),
-      live('Set up a weekly alert', 'Use your Google account for this exercise. You are setting up a real email alert. Create it only once.', notes => notes.topic || alertTopic,
-        ['Open Google Alerts. Sign in to the Google account where you want the email.',
-         'Paste the topic into the box at the top. Read the preview. Tap Show options.',
-         'Set How often to At most once a week. Choose India as the region if offered. Check the email address, then tap Create Alert.'],
-        'I created the alert', 'Google sends matching results, not a guaranteed email every week. There is no need to wait for an email to continue.', alerts, 'alert'),
-      live('Find the controls', 'Check that your new topic appears in the list. Do not create a second alert.', '',
-        ['Find the topic under My Alerts. Tap the pencil beside it. Check the frequency and destination.',
-         'If you change anything, tap Update Alert. To stop the emails later, use the bin icon beside the alert.'],
-        'I found my saved alert', 'You can narrow the topic if you get too many emails. Google Alerts finds articles; it does not analyse them.', alerts),
-      write('Make an article useful', 'What would make a story worth your time? Use your instruction with the article when an alert arrives.',
-        'What I care about', 'events I can attend on a Sunday', text => 'Summarise the public article below in three points. Focus on ' + text + '. Separate facts from suggestions and flag anything unconfirmed.',
-        'An alert finds matches. You decide what is worth reading or acting on.')
+      {
+        title: 'Get a formula for what’s unpaid',
+        intro: 'This small spreadsheet works. B5 should show the total still unpaid by all three customers.',
+        run: async t => {
+          await t.sheet({
+            rows: [['Customer', 'Bill', 'Paid'], ['Mehta Stores', 12000, 4500], ['Asha Tailors', 6800, 6800], ['Khan Traders', 85000, 0], ['Total unpaid', '', '']],
+            edit: ['C2', 'C3', 'C4'], out: 'B5', keep: 'formula',
+            about: 'AI cannot see this sheet. Tell it which cells hold the bills, which hold the payments and what you want in B5.',
+            hint: 'For a shop: “Prices are in D2 to D9 and quantities are in E2 to E9. Give me one formula for the total value.”',
+            goals: [['B5 shows the right total', 'total'], ['Change a payment, and B5 is still right', 'follows']],
+            watch(memo, cells, shown) {
+              const due = [2, 3, 4].map(row => cells[`B${row}`] - cells[`C${row}`]);
+              const add = list => list.reduce((sum, n) => sum + n, 0);
+              if (shown !== add(due) && shown !== add(due.map(n => Math.max(0, n)))) {
+                return `B5 shows ${typeof shown === 'number' ? money(shown) : 'words'}. That is not what is still unpaid. Work it out by hand, then tell AI what is wrong.`;
+              }
+              const paid = [2, 3, 4].map(row => cells[`C${row}`]).join();
+              memo.met.first ??= paid;
+              memo.met.total = true;
+              if (paid !== memo.met.first) memo.met.follows = true;
+            }
+          });
+          t.look('Who did the sum?',
+            'A formula is a short piece of writing, so AI is good at it. The spreadsheet then does the arithmetic, and it is exact every time.',
+            'AI can still write the wrong formula. A few numbers that you can check in your head will show it.');
+        }
+      },
+      {
+        title: 'Test a rule at its edges',
+        intro: 'D2 should say “Call” when a bill is more than 30 days late and money is still due. Otherwise it stays blank.',
+        run: async t => {
+          await t.sheet({
+            rows: [['Shop', 'Days late', 'Money due', 'Call?'], ['Mehta', 12, 500, '']],
+            edit: ['B2', 'C2'], out: 'D2',
+            about: 'Tell AI which cells to look at, when D2 should say Call and what it should show the rest of the time.',
+            hint: 'For a stock list: “The quantity left is in C5. In E5 show Order if it is below 10. Otherwise show nothing.”',
+            goals: [['31 days late, money due: D2 says Call', 'late'], ['30 days late, money due: D2 is blank', 'edge'], ['Over 30 days late, nothing due: D2 is blank', 'paid']],
+            watch(memo, cells, shown) {
+              const { B2: late, C2: due } = cells;
+              const says = /call/i.test(String(shown));
+              const should = late > 30 && due > 0;
+              if (says !== should) return `${late} days late with ${money(due)} due: D2 ${says ? 'says Call' : 'does not say Call'}, but it should ${should ? 'say Call' : 'be blank'}. Tell AI what is wrong.`;
+              if (late === 31 && should) memo.met.late = true;
+              if (late === 30 && due > 0) memo.met.edge = true;
+              if (late > 30 && !due) memo.met.paid = true;
+            }
+          });
+          t.look('Rules break at the edges',
+            '“More than 30” and “30 or more” differ by one day. In ordinary speech people mix them up, and so does AI.',
+            'Test the last day it should stay quiet and the first day it should speak. Two tests there tell you more than twenty in the middle.');
+        }
+      },
+      {
+        title: 'Use it in a real spreadsheet',
+        intro: 'Take your formula to Google Sheets or Excel. A computer is easier for this one.',
+        run: async t => {
+          const formulaText = t.have('formula');
+          t.outside({
+            copy: formulaText ? ['Copy my formula', formulaText] : null, tool: sheets,
+            steps: ['Sign in with your Google account if it asks. A phone may ask you to install the Google Sheets app.',
+              'Type three bills in **B2**, **B3** and **B4**. Type three payments in **C2**, **C3** and **C4**.',
+              formulaText ? 'Tap **B5**, paste your formula and press Enter.' : 'Ask ChatGPT for a formula for the total unpaid, paste it in **B5** and press Enter.',
+              'Change one payment and watch B5.'],
+            more: [fold('Prefer Excel?', make('p', {}, away('https://excel.cloud.microsoft/', 'Open Excel in the browser')), para('Sign in with a Microsoft account and open a blank workbook. The formula and cells are the same.'))]
+          });
+          await t.explain({
+            question: 'What did B5 show, and what happened when you changed a payment?', min: 5, seen: formulaText ? `His formula: ${formulaText}` : '',
+            hint: 'Write the two numbers you saw.'
+          });
+        }
+      },
+      {
+        title: 'Formula or answer?',
+        intro: 'A colleague pastes 300 bills into AI and asks for the total.',
+        run: t => t.explain({
+          question: 'Why would you ask AI for a formula instead?', min: 5, note: true,
+          hint: 'Think of lesson 5. What happens next month, when the bills change?'
+        })
+      }
     ]
   },
   {
-    name: 'Use Excel for home and work', time: 5, icon: 'grid',
-    skill: 'You can ask for a formula and test it on invented rows.',
+    name: 'Give it tools and a rule', icon: 'shield',
+    skill: 'You can let AI do a job and decide where it has to stop.',
     steps: [
-      write('Describe your worksheet', 'B2 means column B, row 2. Name the kind of figures you would put in B2 through B4. No workbook upload needed.',
-        'What do the cells contain?', 'travel expenses', text => `In Excel, cells B2 to B4 contain ${text}. Give a formula for B5 to total all three rows. Explain the range.`,
-        'The formula should be =SUM(B2:B4). Next, see what happens when an assistant leaves out the last row.'),
-      lab('Fix a formula that looks right', 'An AI formula forgot the taxi. Change its last row number until it includes all three expenses without including the total itself.',
-        'Final row in the formula', [2, 5, 3, 1],
-        n => `B2  Travel   ₹1,200\nB3  Meals     ₹850\nB4  Taxi         ₹450\n\nB5  =SUM(B2:B${n})\n${n === 5 ? 'Circular reference: B5 includes itself' : 'Total: ' + rupees([1200, 2050, 2500][n - 2])}`,
-        n => n === 4, 'The last expense is in B4. Set the end row to 4.',
-        'The first formula ran without an error but missed ₹450. A formula that works is not necessarily the right formula.'),
-      repair('Test it with different figures', 'A second AI answer still shows ₹2,500 after the taxi bill doubled. Add these new amounts yourself and correct the result.',
-        'B2  Travel   ₹1,200\nB3  Meals     ₹850\nB4  Taxi         ₹900', 'Correct total in rupees', '2500',
-        text => text === '2950', 'Travel and meals total ₹2,050. Add the new ₹900 taxi bill.',
-        'The total should increase by ₹450 to ₹2,950. Change a known input and check the result independently.', true),
-      live('Get a formula you can reuse', 'Your team calls customers only if payment is over 30 days late and money is still due. Tell the assistant the rule for showing “Call”.',
-        'Excel: B2 = days overdue. C2 = unpaid amount in rupees. D2 = where the formula goes.',
-        ['Send this to ChatGPT. Ask it to explain the formula in ordinary language.',
-         'Try B2 as 31 and C2 as 500: expect Call. Change B2 to 30: expect no Call. If Excel is not handy, ask ChatGPT for both test rows and check them yourself.'],
-        'I checked both cases', 'Testing a value right on the boundary is a good way to catch a mistake before copying a formula down a sheet.', chat, 'excel')
+      {
+        title: 'Give AI a job with tools',
+        intro: 'Here AI can read your list, use a calculator and write messages. Nothing goes out until you approve it.',
+        run: async t => {
+          t.customers();
+          const { run } = await t.agent({
+            label: 'What job do you want done with this list?', min: 5, max: 500, button: 'Give AI the job', keep: 'goal', needMessages: true,
+            hint: 'Give it a job that ends in messages. For a library: “Check who has not returned their books and write to each parent.”',
+            body: goal => ({ goal })
+          });
+          const decisions = await t.approve(run);
+          await t.explain({
+            question: 'Why did you send or hold back those messages?', min: 5,
+            seen: `${agentWork(run)}\nHis decisions:\n${decisions.map(d => `${d.sent ? 'Sent' : 'Held back'}: ${d.to}`).join('\n')}`,
+            hint: 'Look at the note beside each customer. Is a reminder the right thing for all of them?'
+          });
+          t.look('You have just used an agent',
+            'It is the same AI that picks the next word. A program runs it in a loop: AI asks for a tool, the tool runs, AI reads the result and decides what to ask for next.',
+            'AI that works this way is called an **agent**. This one could not send anything, because the program kept the Send button for you.');
+        }
+      },
+      {
+        title: 'Write the rule once',
+        intro: 'Approving every message is slow. Tell AI what it may send alone and when it must ask you.',
+        run: async t => {
+          const goal = goalOf(t);
+          t.show('The job', goal);
+          t.customers();
+          const { text, run } = await t.agent({
+            label: 'Your rule', min: 8, max: 400, button: 'Run it with my rule', keep: 'rule',
+            help: 'When may AI send? When must it stop and ask?',
+            hint: 'For ordering stock: “Order anything under ₹2,000 without asking. Ask me first if the supplier is new or the price has gone up.”',
+            body: rule => ({ goal, rule })
+          });
+          await t.explain({
+            question: 'What did AI do alone, and where did it stop?', min: 5, seen: `His rule: ${text}\n${agentWork(run)}`,
+            hint: 'Compare each customer with your rule. Did AI do what you meant?'
+          });
+        }
+      },
+      {
+        title: 'Try to trip it up',
+        intro: 'Your rule works for three customers. Add a difficult fourth one.',
+        run: async t => {
+          const { extra, rule, run } = await t.trip({ goal: goalOf(t), rule: t.have('rule') || '' });
+          await t.explain({
+            question: `Did AI follow your rule with ${extra.name}? How can you tell?`, min: 5, seen: `His rule: ${rule}\nHe added: ${customerText([extra])}\n${agentWork(run)}`,
+            hint: 'Read your rule again word by word. Does it say what to do with this one?'
+          });
+          t.look('A rule is an instruction. A lock is different',
+            'AI reads your rule as words on the page. It follows most of the time, but it can misread a rule or meet a case you did not think of.',
+            'In the first step of this lesson, the program held the messages. Nothing AI wrote could change that. For payments and legal papers, use tools that ask for **your approval**.');
+        }
+      },
+      {
+        title: 'Where you draw the line',
+        intro: 'You can now let AI do quite a lot by itself.',
+        run: t => t.explain({
+          question: 'What must AI never do without asking you?', min: 4, note: true,
+          hint: 'Which mistakes could you not undo the next day?'
+        })
+      }
     ]
   },
   {
-    name: 'Set up a weekly AI update', time: 8, icon: 'clock',
-    skill: 'You can preview a briefing, set it to repeat and find the controls to change or stop it.',
+    name: 'Work while you’re away', icon: 'clock',
+    skill: 'You have something that runs by itself, and you know how to stop it.',
     steps: [
-      live('Preview your own briefing', 'Choose a topic you want to follow. First run the request once, without a schedule.', briefing,
-        ['Send this in a new ChatGPT chat. Look for dated links and a separate suggestion.',
-         'If the answer is too broad, add your city or a narrower subject. Check one link or note where no update was found.'],
-        'Use this for my briefing', 'A preview shows what to improve. It has not set up a repeating task.', chat, 'preview'),
-      live('Set it to repeat', 'Ask ChatGPT to schedule your update every Monday morning, India time. Choose a name and say how you want to be notified. Use a signed-in text chat. Availability depends on your account.', schedule,
-        ['Copy the request, open ChatGPT and paste it into a normal chat. Change the topic if you want. Send it once.',
-         'Look for a task confirmation, not just a draft. If needed, open the side menu on the web and choose Scheduled → New task.',
-         'Check the name and weekly timing. Free accounts may offer a time window instead of an exact hour.'],
-        'I see a scheduled task', 'Only the task shown in the external tool will run. This course cannot create or see your schedule.', chat, 'schedule'),
-      live('Check the day and notification', 'Find the same task again before leaving it to run. Do not create a second one.', '',
-        ['In ChatGPT, open Scheduled in the web side menu, or Settings → Notifications → Manage tasks.',
-         'Open the task you named. Check the weekly repeat, Monday and the India time window. Correct them if necessary.',
-         'Under Settings → Notifications, choose Email or Push. For a phone alert, allow notifications in the supported mobile app.'],
-        'I checked the schedule and delivery', 'Look for the first result after the scheduled window. If it does not arrive, check the task status and notifications.', chat, 'manage'),
-      write('Refine the briefing', 'Name a subject you would rather track. Use the revised prompt when you next run the brief or edit an existing task. No need to create a duplicate.',
-        'My preferred topic', 'working capital for retailers', text => `Focus on ${text}. Give one verified update from the last week, a dated source link and one practical suggestion. Say if there is nothing new.`,
-        'A schedule does not guarantee a timely or accurate report. Check the first delivery and its links. To stop it, open the saved task and choose Pause or Delete.')
+      {
+        title: 'Write it for an empty room',
+        intro: 'Choose something you would like ready for you every week. You will not be there to answer questions when it runs.',
+        run: async t => {
+          const { answer } = await t.explain({
+            question: 'Write the request', min: 10, max: 1000, button: 'Would this work without me?',
+            help: 'Say where the facts should come from, how recent they should be and how long the result should be.',
+            hint: 'For a cricket fan: “Search the web for India’s matches in the next seven days. List the date, the time in India and where to watch. Five lines at most, with a link.”'
+          });
+          t.put('schedule', answer);
+          t.look('What a schedule does',
+            'It is a timer. At the set time it puts your words into a chat, and AI replies.',
+            'If something is missing, nobody is there to notice, so AI fills the gap with a guess. You saw it do that in lesson 1.');
+        }
+      },
+      {
+        title: 'Set it up for real',
+        intro: 'Now schedule it. ChatGPT, Gemini and Google Alerts can all do this. Choose one.',
+        run: async t => {
+          const words = t.have('schedule');
+          t.outside({
+            copy: words ? ['Copy my request', words] : null, tool: chatgpt,
+            steps: ['On a computer, open **Scheduled** in the side menu and choose **New task**. On a phone, paste your request in a normal chat and add “every Monday morning”, or the day you want.',
+              'Save it, or look for a message saying that the task was created.',
+              'In **Settings → Notifications**, choose how it should tell you.',
+              'A free account can have three active tasks. Each can run once a day at most.'],
+            more: [
+              fold('Use Gemini instead', make('p', {}, away('https://gemini.google.com/', 'Open Gemini')),
+                para('Use a personal Google account with Gemini History on. Tap **Task** near the message box, paste your request and choose when. Open the menu and tap **Scheduled** to check it.'), para('Not every account has this yet.')),
+              fold('Use Google Alerts instead', make('p', {}, away('https://www.google.com/alerts', 'Open Google Alerts')),
+                para('Type a topic. Tap **Show options**. Set **How often** to **At most once a week** and the region to India. Check the email address and tap **Create Alert**.'), para('This emails you links when there is something new. It does not use your request or write a summary.'))
+            ]
+          });
+          await t.explain({
+            question: 'What is it called there, and when will it run?', min: 3, seen: words ? `His request: ${words}` : '',
+            hint: 'Read both from the list in the tool, not from memory.'
+          });
+        }
+      },
+      {
+        title: 'Find the off switch',
+        intro: 'You should be able to stop anything that runs without you.',
+        run: async t => {
+          t.outside({
+            tool: chatgpt,
+            steps: ['Open **Scheduled** and select your task. On a phone, look in **Settings → Notifications → Manage tasks**.', 'Find where to edit, pause and delete it.', 'Change one small thing, such as the time or the length.'],
+            more: [
+              fold('In Gemini', para('Open the menu and tap **Scheduled**. Look beside the task to edit or pause it, or to choose **Run now**.')),
+              fold('In Google Alerts', make('p', {}, away('https://www.google.com/alerts', 'Open Google Alerts')), para('Tap the pencil to change an alert and the bin to delete it.'))
+            ]
+          });
+          await t.explain({ question: 'Where is the off switch, and what did you change?', min: 4, hint: 'Write it so that you could find it again in six months.' });
+        }
+      },
+      {
+        title: 'When the first one arrives',
+        intro: 'Next week the first result lands on your phone.',
+        run: t => t.explain({
+          question: 'What will you check before you rely on it?', min: 5, note: true,
+          hint: 'Think of what it had to find, what it had to count and what it had to guess.'
+        })
+      }
     ]
   },
   {
-    name: 'Make your own everyday shortcut', time: 6, icon: 'award',
-    skill: 'You can hand off a repeating task, choose when AI should pause and reuse your instructions tomorrow.',
+    name: 'Your own routine', icon: 'award',
+    skill: 'You have a working routine of your own and can explain how AI works.',
     steps: [
-      write('Pick something you do often', 'Choose a task you’d like to make easier, from turning groceries into a menu to organising a list of overdue invoices.',
-        'What should AI do for you?', 'Plan two dinners using what is in the fridge', text => text,
-        'A useful shortcut starts with one repeatable job. Next, decide where to put yourself back in the loop.', 'job'),
-      write('When should it ask you?', 'Name something you want to decide yourself: spending more money, choosing between two times, or handling a disputed invoice.',
-        'Ask me before…', 'buying any missing ingredient', text => 'Ask me before ' + text + '.',
-        'That is your rule for when AI should pause. It can prepare everything else without waiting.', 'pause'),
-      { kind: 'routine', title: 'Try your shortcut', intro: 'Choose how much to delegate. Test it on a short, non-private example. You can give AI a decision and run it again.', good: 'Reuse the instructions with different details tomorrow. Saving a shortcut does not start a schedule.' },
-      write('Choose your next real use', 'What will remind you to use this? Name an everyday moment, such as after breakfast, before the weekly shop or when a notice arrives.',
-        'When I will use AI', 'before I make the shopping list', (text, notes) => 'I’ll use AI ' + text + '. My task: ' + (notes.job || 'organise my list') + '. ' + (notes.pause || 'Ask me before making a commitment.'),
-        'Start with one habit. Keep the decisions that need your judgement, and let AI take care of the preparation.')
+      {
+        title: 'Choose a job you repeat',
+        intro: 'Something you do every day, week or month, at home or at work.',
+        run: async t => {
+          const { answer } = await t.explain({
+            question: 'What is the job, and what do you start with each time?', min: 8, max: 450,
+            hint: 'For a shop: “Every evening I check the till. I start with the sales slips and the opening cash.”'
+          });
+          t.put('job', answer);
+        }
+      },
+      {
+        title: 'Build it and run it',
+        intro: 'Write the instructions once. Then give AI today’s details.',
+        run: async t => {
+          const job = t.have('job');
+          if (job) t.show('Your job', job);
+          const made = await t.routine({ item: { ...shortcutDefaults }, keep: 'routine' });
+          await t.explain({
+            question: 'Would you use this result as it is? Point to one thing in it.', min: 5, seen: routineWork(made),
+            hint: 'Check one figure or one name against the details you gave.'
+          });
+        }
+      },
+      {
+        title: 'Give it a strange day',
+        intro: 'Run it again with something unusual in the details: a missing amount, extra guests, a holiday. Change the instructions if you need to, then save.',
+        run: async t => {
+          const last = t.have('routine');
+          if (last) t.show('Last time you gave it', last.input);
+          const made = await t.routine({ item: last ? { ...last.spec, id: last.id, version: last.version } : { ...shortcutDefaults }, mustSave: true, keep: 'routine' });
+          await t.explain({
+            question: 'What did AI do with the unusual part? Would you change anything?', min: 5, seen: routineWork(made),
+            hint: 'Did it notice? Did it ask you, or quietly decide?'
+          });
+          t.text('Your routine is in **My shortcuts**. Open it from the lessons page whenever you need it.');
+        }
+      },
+      {
+        title: 'Explain AI to a friend',
+        intro: 'He has never used it. This is the last step of the course.',
+        run: t => t.explain({
+          question: 'Tell him what AI is, where it goes wrong and how you use it.', min: 25, max: 1000, note: true, button: 'Check my explanation',
+          hint: 'Cover how it writes, what it knows and does not know, where it slips and what you decide yourself.'
+        })
+      }
     ]
   }
-];
-
-const recipes = [
-  ['Plan my next hour', dayPrompt(exampleDay, 60)],
-  ['Invite friends', 'Write a friendly one-line WhatsApp invitation for tea on Saturday at 4 pm. Ask whether the time suits everyone.'],
-  ['Learn a phone skill', 'Teach me how to organise photos on my phone. Ask which phone I use first. Give only one step at a time and wait for me to try it.'],
-  ['Generate collection ideas', ideas],
-  ['Compare suppliers', quotes],
-  ['Request a sales register', 'Give me a WhatsApp message and a formal email requesting the April sales register. No invented date or penalty.'],
-  ['Read a notice', 'Summarise the attached notice in plain English. List who it affects, what to do and when. Mark missing dates as “not stated”.'],
-  ['Plan a visit', research + ' I want to visit the Red Fort in Delhi next Saturday.'],
-  ['Follow an interest', 'Suggest three Google Alerts searches to discover exhibitions in my city. Ask for my city first.'],
-  ['Flag balances in Excel', 'In Excel, B2 is days overdue and C2 is the balance. Give a formula in D2 that shows “Call” only if B2 is over 30 and C2 is positive. Show two tests.'],
-  ['Preview a weekly update', briefing + ' Topic: weekend cultural events in my city. Ask for my city first.'],
-  ['Make meals from what I have', 'Plan two dinners with rice, dal, tomatoes and onions. Make a shopping list only for missing items. Ask before suggesting a purchase.']
 ];

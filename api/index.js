@@ -2,11 +2,12 @@
 
 const { app } = require('@azure/functions');
 const { TableClient } = require('@azure/data-tables');
-const { coachMessages, askCoach, workflowSpec, workflowMessages } = require('./coach');
+const { actions: ai, workflowSpec } = require('./coach');
 const { randomBytes, createHash, scrypt, timingSafeEqual } = require('node:crypto');
 const derive = require('node:util').promisify(scrypt);
 
 const TOTAL = 48;
+const LESSONS = 12;
 const table = TableClient.fromConnectionString(process.env.AzureWebJobsStorage, 'CourseAccounts');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
@@ -49,14 +50,14 @@ async function change(partitionKey, rowKey, edit) {
   throw new Notice(503, 'Saving is busy. Please try again in a moment.');
 }
 
-async function limit(key, maximum, minutes, message) {
+async function limit(key, maximum, minutes, message, cost = 1) {
   await change('limits', key, row => {
     const now = Date.now();
-    if (!row || now >= row.until) return { count: 1, until: now + minutes * 60000 };
-    if (row.count >= maximum) {
+    if (!row || now >= row.until) return { count: cost, until: now + minutes * 60000 };
+    if (row.count + cost > maximum) {
       throw new Notice(429, message || `Too many attempts. Try again in ${Math.ceil((row.until - now) / 60000)} min.`);
     }
-    return { count: row.count + 1 };
+    return { count: row.count + cost };
   });
 }
 
@@ -93,7 +94,7 @@ async function enter(action, { name, password }) {
       sessions: JSON.stringify([...active(current).slice(-5), session])
     }));
   }
-  return { token: `${id}.${token}`, name: saved.name, completed: saved.completed };
+  return { token: `${id}.${token}`, name: saved.name, completed: saved.completed, notebook: JSON.parse(saved.notebook || '{}') };
 }
 
 async function account(action, auth, body, context) {
@@ -128,6 +129,13 @@ async function account(action, auth, body, context) {
       if (workflows.length > 30000) throw new Notice(400, 'Please shorten your saved instructions.');
       return { workflows };
     }
+    if (action === 'saveNote') {
+      const note = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!Number.isInteger(body.lesson) || body.lesson < 1 || body.lesson > LESSONS || !note || note.length > 1200) {
+        throw new Notice(400, 'Write a shorter note.');
+      }
+      return { notebook: JSON.stringify({ ...JSON.parse(row.notebook || '{}'), [body.lesson]: note }) };
+    }
     if (action === 'progress') {
       if (!Number.isInteger(step) || step < 1 || step > TOTAL || step > row.completed + 1) {
         throw new Notice(409, 'Your other device may be ahead. Reopen the course and try again.');
@@ -136,25 +144,25 @@ async function account(action, auth, body, context) {
     }
     return null;
   });
-  const result = { name: saved.name, completed: saved.completed };
+  const result = { name: saved.name, completed: saved.completed, notebook: JSON.parse(saved.notebook || '{}') };
   if (editing || action === 'workflows') result.workflows = JSON.parse(saved.workflows || '[]');
-  const running = action === 'runWorkflow';
-  if (action === 'coach' || running) {
-    const messages = running ? workflowMessages(body) : coachMessages(body);
-    if (!messages) throw new Notice(400, running ? 'Check your workflow fields and use a shorter example.' : 'Enter a shorter business question or start a new example.');
-    if (!process.env.COURSE_AI_ORIGIN) throw new Notice(503, 'The AI coach is switched off. The lessons are still available.');
+  const job = ai[action];
+  if (job) {
+    const input = job.prepare(body);
+    if (!input) throw new Notice(400, 'That message is empty or too long. Shorten it and try again.');
+    if (!process.env.COURSE_AI_ORIGIN) throw new Notice(503, 'Live AI is switched off at the moment. You can still read the lessons.');
     // Reserve each attempt before inference, including timeouts. Registration cannot reset the shared cap.
-    await limit(`coach-minute-${match[1]}`, 5, 1);
-    await limit(`coach-day-${match[1]}`, 40, 1440, 'Your daily AI limit is reached. You can still use the lessons.');
-    await limit('coach-shared', 300, 31 * 1440, 'This course has used its AI allowance. Continue with the lessons or use ChatGPT.');
+    const [kind, minute, day, shared] = job.words ? ['words', 40, 400, 6000] : ['coach', 20, 150, 1500];
+    await limit(`${kind}-minute-${match[1]}`, minute, 1, 'That was quick. Wait a minute, then try again.', job.cost);
+    await limit(`${kind}-day-${match[1]}`, day, 1440, 'You have used today’s live AI. Come back tomorrow, or practise in ChatGPT.', job.cost);
+    await limit(`${kind}-shared`, shared, 31 * 1440, 'This course has used its AI allowance for the month. You can still practise in ChatGPT.', job.cost);
     try {
-      if (running) result.output = await askCoach(messages, true);
-      else result.answer = await askCoach(messages);
+      result[job.field] = await job.run(input);
     } catch (error) {
-      context.error('AI coach request failed', error.name, error.status, error.code);
+      context.error('AI request failed', action, error.name, error.status, error.code, error.reason);
       if (error.status === 429) throw new Notice(429, 'The AI service is busy. Try again in a minute.');
-      if (error.status === 400) throw new Notice(400, 'The AI could not answer that request. Try a shorter, fictional business example.');
-      throw new Notice(503, 'No complete AI reply was received. Try again, or continue the lesson without AI.');
+      if (error.status === 400) throw new Notice(400, 'AI could not answer that. Try different words.');
+      throw new Notice(503, 'No complete reply came back. Try again.');
     }
   }
   return result;
@@ -166,10 +174,11 @@ app.http('course', {
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     try {
       const { action } = request.params;
-      if (!['register', 'login', 'me', 'progress', 'logout', 'coach', 'workflows', 'saveWorkflow', 'removeWorkflow', 'runWorkflow'].includes(action)) {
+      if (!['register', 'login', 'me', 'progress', 'logout', 'saveNote', 'workflows', 'saveWorkflow', 'removeWorkflow'].includes(action) &&
+          !Object.hasOwn(ai, action)) {
         throw new Notice(404, 'Unknown request.');
       }
-      const maxBytes = ['coach', 'saveWorkflow', 'runWorkflow'].includes(action) ? 6000 : 2048;
+      const maxBytes = Object.hasOwn(ai, action) ? ai[action].bytes || 12000 : ['saveWorkflow', 'saveNote'].includes(action) ? 6000 : 2048;
       if (!request.headers.get('content-type')?.startsWith('application/json') ||
           Number(request.headers.get('content-length')) > maxBytes) {
         throw new Notice(400, 'Invalid request.');

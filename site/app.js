@@ -1,5 +1,7 @@
 'use strict';
 
+// Sign-in, saving, the lessons page and the frame around each step. The steps themselves are in course.js.
+
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const modal = $('#modal');
@@ -8,7 +10,6 @@ const stepsPerLesson = 4;
 const total = lessons.length * stepsPerLesson;
 const key = 'pathshala.v1.';
 let learner;
-let notes = {};
 let pending = false;
 let view = 0;
 let reading;
@@ -30,11 +31,9 @@ const paths = {
   open: 'M14 3h7v7m0-7L10 14M10 4H4v16h16v-6',
   star: 'M12 2q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10Z',
   chat: 'M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 4V7q0-3 3-3ZM8 9h8m-8 4h5',
-  mic: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0Zm-4 5a7 7 0 0 0 14 0m-7 7v4m-3 0h6',
   phone: 'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2ZM10 18h4',
   edit: 'm4 16 13-13 4 4L8 20l-5 1zM14 6l4 4',
   letter: 'M2 5h20v14H2zm0 0 10 8L22 5',
-  note: 'M5 2h10l4 4v16H5zM9 9h6m-6 4h6m-6 4h4',
   grid: 'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
   calc: 'M5 2h14v20H5zM8 6h8v3H8zM9 13h1m4 0h1m-6 4h1m4 0h1',
   search: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2 6 6 6',
@@ -53,22 +52,36 @@ function setPref(name, value) {
     if (value) localStorage.setItem(key + name, value);
     else localStorage.removeItem(key + name);
   } catch {
-    $('#storage').textContent = 'This browser blocks storage. You may need to sign in again next time.';
+    $('#storage').textContent = 'This browser is not keeping data. Your saved steps are safe, but you may need to sign in again next time.';
   }
 }
 let token = getPref('access');
 document.documentElement.classList.toggle('large', getPref('large') === 'yes');
-const storageWarning = document.createElement('p');
-storageWarning.id = 'storage';
-storageWarning.setAttribute('role', 'status');
-main.before(storageWarning);
+main.before(make('p', { id: 'storage', role: 'status' }));
+
+const isText = value => typeof value === 'string' && value.trim() !== '';
+const replyChecks = {
+  register: data => isText(data.token),
+  login: data => isText(data.token),
+  ask: data => isText(data.answer),
+  look: data => isText(data.answer),
+  coach: data => isText(data.answer),
+  check: data => typeof data.check?.met === 'boolean' && isText(data.check.feedback),
+  nextWord: data => Array.isArray(data.words) && data.words.length > 0,
+  sum: data => isText(data.sum?.answer),
+  agent: data => Array.isArray(data.agent?.trace),
+  runWorkflow: data => ['work', 'exceptions', 'question'].every(name => typeof data.output?.[name] === 'string'),
+  workflows: data => Array.isArray(data.workflows),
+  saveWorkflow: data => Array.isArray(data.workflows),
+  removeWorkflow: data => Array.isArray(data.workflows)
+};
 
 async function request(action, body = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   let response, data;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), ['agent', 'sum'].includes(action) ? 45000 : 30000);
   try {
     response = await fetch(api + action, {
       method: 'POST', body: JSON.stringify(body), headers, signal: controller.signal, cache: 'no-store'
@@ -78,16 +91,13 @@ async function request(action, body = {}) {
     throw new Error('Could not connect. Check your internet and try again.');
   } finally { clearTimeout(timer); }
   if (!response.ok) {
-    const error = new Error(data.error || 'The course is unavailable right now. Please retry.');
+    const error = new Error(data?.error || 'The course is not answering right now. Try again in a minute.');
     error.status = response.status;
     throw error;
   }
-  if (!Number.isInteger(data.completed) || data.completed < 0 || data.completed > total ||
-      !/^[a-zA-Z0-9_]{3,24}$/.test(data.name) || (['register', 'login'].includes(action) && !data.token) ||
-      (action === 'coach' && (typeof data.answer !== 'string' || !data.answer.trim())) ||
-      (['workflows', 'saveWorkflow', 'removeWorkflow'].includes(action) && !Array.isArray(data.workflows)) ||
-      (action === 'runWorkflow' && !['work','exceptions','question'].every(k => typeof data.output?.[k] === 'string'))) {
-    throw new Error('Could not confirm your progress. Please try again.');
+  if (!Number.isInteger(data?.completed) || data.completed < 0 || data.completed > total || !isText(data.name) ||
+      typeof data.notebook !== 'object' || !data.notebook || (replyChecks[action] && !replyChecks[action](data))) {
+    throw new Error('The reply was not complete. Please try again.');
   }
   return data;
 }
@@ -108,16 +118,39 @@ function toolbar() {
 }
 
 function stopReading() {
-  if (reading) {
-    reading = null;
-    speechSynthesis.cancel();
-    if ($('#listen')) $('#listen').innerHTML = `${icon('sound')} Listen`;
-  }
+  if (!reading) return;
+  reading = null;
+  speechSynthesis.cancel();
+  if ($('#listen')) $('#listen').innerHTML = `${icon('sound')} Listen`;
+}
+
+function listen() {
+  if (reading) return stopReading();
+  const nodes = [...main.querySelectorAll('.task h1, .task h2, .task p, .task label, .task li, .task dt, .task dd')]
+    .filter(node => node.getClientRects().length && !node.parentElement.closest('.task li, summary'));
+  const lines = nodes.map(node => node.innerText.trim()).filter(Boolean);
+  // One short piece at a time, because some phones stop in the middle of a long one.
+  const pieces = lines.map(line => {
+    const speech = new SpeechSynthesisUtterance(line);
+    speech.lang = 'en-IN';
+    speech.rate = .9;
+    speech.onerror = () => {
+      if (reading !== pieces) return;
+      stopReading();
+      $('#audio-note').textContent = 'Sound is not available on this device. Tap A+ for larger text.';
+    };
+    return speech;
+  });
+  reading = pieces;
+  pieces.at(-1).onend = () => { if (reading === pieces) stopReading(); };
+  $('#listen').textContent = 'Stop reading';
+  pieces.forEach(speech => speechSynthesis.speak(speech));
 }
 
 function page(html) {
   view++;
   stopReading();
+  saveWork();
   if (modal.open) modal.close();
   toolbar();
   main.innerHTML = html;
@@ -130,78 +163,60 @@ function popup(title, content) {
   stopReading();
   modal.innerHTML = `<div class="row"><h2 id="modal-title">${title}</h2><button id="close" aria-label="Close">${icon('close')}</button></div>${content}<button id="done" class="secondary wide">Close</button>`;
   $('#done').onclick = $('#close').onclick = () => modal.close();
-  modal.showModal();
+  if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
 }
 
-function caseCheck(lesson) {
-  const checks = {
-    5: `A: 20 × ₹1,800 + ₹2,000 = ${rupees(20 * 1800 + 2000)}. B: 20 × ₹1,850 = ${rupees(20 * 1850)}. Only A delivers within a week.`
-  };
-  return checks[lesson] ? `<details class="case-check" ${learner.completed > (lesson - 1) * stepsPerLesson ? 'open' : ''}>
-    <summary>${icon('calc')} Check the original case</summary><p>${checks[lesson]}</p>
-    <small>Calculated by the course, not AI. If you changed the figures, recalculate them separately.</small></details>` : '';
-}
-
-function openCoach(lesson, draft) {
-  if (!coachSession || coachSession.lesson !== lesson || (draft && draft !== coachSession.previous?.question)) {
-    coachSession = { lesson, input: draft || '' };
-  }
+function openCoach(lesson) {
+  if (coachSession?.lesson !== lesson) coachSession = { lesson, input: '' };
   const session = coachSession;
   popup('AI coach', `
-    <p class="coach-topic">${icon('star')} Live · GPT-5.5 · Azure OpenAI</p>
-    <p class="coach-context">${lessons[lesson - 1].name}</p>
+    <p class="coach-topic">${icon('star')} Live AI · Knows you are on “${lessons[lesson - 1].name}”</p>
     <div id="exchange" hidden>
       <div class="my-question"></div>
-      <div class="coach-answer"><strong>AI reply</strong><p id="answer" aria-live="polite"></p>${copyButton('Copy reply')}</div>
-      ${caseCheck(lesson)}
+      <div class="coach-answer"><strong>AI reply</strong><p id="answer" aria-live="polite"></p></div>
       <button id="fresh">Start a new question</button>
     </div>
-    <label for="ask-text" id="ask-label">Ask in your own words</label>
+    <label for="ask-text" id="ask-label"></label>
     <textarea id="ask-text" maxlength="1200" rows="4"></textarea>
-    <small>Use made-up details. Your message and the last exchange go to Azure OpenAI. The coach can be wrong. It can’t browse, send or schedule.</small>
+    <small>Leave out private details. The coach can be wrong. It cannot see what you wrote in the lesson, search the web or send anything.</small>
     <p id="coach-error" role="alert"></p>
     <button id="ask" class="primary wide"></button>`);
   const input = $('#ask-text');
   const submit = $('#ask');
   const error = $('#coach-error');
   const exchange = $('#exchange');
-  const copy = $('#exchange .copy');
-  $('#done').textContent = 'Back to course';
-  wireCopy(exchange);
-  function render() {
+  $('#exchange .coach-answer').append(copier(() => session.previous.answer, 'Copy reply'));
+  $('#done').textContent = 'Back to the course';
+  const render = () => {
     if (!modal.open || !input.isConnected) return;
-    const previous = session.previous;
+    const { previous } = session;
     exchange.hidden = !previous;
     if (previous) {
       $('#exchange .my-question').textContent = previous.question;
       $('#answer').textContent = previous.answer;
-      copy.innerHTML = `${icon('copy')} Copy reply`;
-      copy.nextElementSibling.textContent = '';
     }
     $('#ask-label').textContent = previous ? 'Ask a follow-up' : 'Ask in your own words';
-    input.placeholder = previous ? 'Type or speak a follow-up' : 'Type or speak a question';
+    input.placeholder = 'Type, or tap the mic on your keyboard and speak';
     input.value = session.input;
     input.readOnly = !!session.busy;
     submit.disabled = $('#fresh').disabled = !!session.busy;
-    submit.textContent = session.busy ? 'Thinking…' : previous ? 'Ask a follow-up' : 'Ask AI';
+    submit.textContent = session.busy ? 'Thinking…' : 'Ask AI';
     error.textContent = session.error || '';
-  }
+  };
   input.oninput = () => { session.input = input.value; };
   $('#fresh').onclick = () => {
-    session.previous = undefined;
-    session.input = '';
-    session.error = '';
+    Object.assign(session, { previous: undefined, input: '', error: '' });
     render();
     input.focus();
   };
   submit.onclick = async () => {
     const question = input.value.trim();
-    if (!question) {
-      error.textContent = 'Type your question, or tap the microphone on your keyboard and speak.';
+    if (session.busy) return;
+    if (!countWords(question)) {
+      error.textContent = 'Write your question first.';
       return input.focus();
     }
-    if (session.busy) return;
     session.busy = true;
     session.error = '';
     render();
@@ -219,56 +234,64 @@ function openCoach(lesson, draft) {
   };
   session.render = () => {
     render();
-    if (modal.open && input.isConnected) {
-      if (session.error) error.scrollIntoView({ block: 'nearest' });
-      else $('#answer').scrollIntoView({ block: 'center' });
-    }
+    if (modal.open && input.isConnected) (session.error ? error : $('#answer')).scrollIntoView({ block: session.error ? 'nearest' : 'center' });
   };
   render();
 }
 
 function help() {
   popup('How to use this course', `${learner
-    ? `<p>Tap the green button to continue. Do one small task at a time. A hint means you can try again. There is no timer or mark.</p>
-       <p>Wait for “Saved” before leaving. Tap <b>Lessons</b> to see your progress or repeat a completed lesson.</p>
-       <p>Tap <b>Listen</b> to hear a step if your device supports it. Tap <b>A+</b> to enlarge the text.</p>`
-    : `<p><b>First visit:</b> choose a username and a new password of at least 6 characters. It can be just 6 digits. Tap <b>Create account</b>.</p>
-       <p><b>Returning:</b> tap <b>Sign in</b> and use the same details on your phone or computer. If you see a lesson list, you are already signed in.</p>
-       <p>Keep your details safe. There is no email or password reset. Never reuse your banking password.</p>`}
-    <p>Tap <b>AI coach</b> for a hint or ask a question in your own words. Try <b>Improve my prompt</b> to get feedback. A follow-up uses the last question and reply, not your full history.</p>
-    <p>ChatGPT and Google Alerts use their own accounts. Live web research and scheduling happen there, not in the coach.</p>
-    <p>Type or dictate your request first. Tap <b>Need a hint?</b> if you get stuck. Hints never fill the box. To try another app, tap <b>Copy message</b>, open the tool, touch and hold its message box, then tap <b>Paste</b>.</p>
-    <p>For things you do often, open <b>My shortcuts</b> from Lessons. Save the instructions once, then give AI a fresh list each time. You decide when it should ask for your input.</p>
-    <p>Use non-private examples. AI requests go to Azure OpenAI. The course saves your progress separately from practice text.</p>`);
+    ? `<p>Tap the green button to go on. You write, AI answers, then you say what you noticed. There is no timer and there are no marks.</p>
+       <p>When you explain something, AI reads your answer and tells you what is missing. Change your answer and try again. After two tries you can keep your answer and go on.</p>
+       <p>Tap <b>Need a hint?</b> if you are stuck. The hint is about a different subject, so you still write your own words.</p>
+       <p>Wait for <b>Saved</b> before you close the page. If you stop in the middle of a step, this device remembers what you wrote.</p>
+       <p>Tap <b>Listen</b> to hear the page. Tap <b>A+</b> for larger text.</p>
+       <h3>If AI does not answer</h3>
+       <p>Wait a minute and try again. You can also send your message in ChatGPT and paste the reply, or skip that part for now.</p>
+       <h3>AI coach, My notebook and My shortcuts</h3>
+       <p>The <b>AI coach</b> answers questions about the lesson. <b>My notebook</b> keeps the note you write at the end of each lesson. <b>My shortcuts</b> keeps jobs you repeat, so you only add the new details each time.</p>`
+    : `<p><b>First visit:</b> choose a username and a new password. Six digits are enough. Tap <b>Create account</b>.</p>
+       <p><b>Coming back:</b> tap <b>Sign in</b> and use the same details, on your phone or a computer.</p>
+       <p>Write your details down. There is no email here, so a lost password cannot be reset. Do not use your banking password.</p>`}
+    <p>ChatGPT, Gemini, Google Sheets and Google Alerts use their own accounts. Your course password does not work there.</p>`);
 }
 
 $('#privacy').onclick = () => popup('Your privacy', `
-  <p>Choose a nickname, not an email, PAN or client name. The course stores your username, a salted password hash, sign-in records and completed step count in Azure in India.</p>
-  <p>Saving progress sends the step number. Save shortcut stores its title, instructions, review rules and preferred timing in your account, not the examples or replies.</p>
-  <p>AI requests, including plans, shortcut runs and coach questions, are processed by Azure OpenAI. Follow-ups include the previous exchange. Global processing may occur outside India. The course does not store these conversations in the progress database.</p>
-  <p>Only use made-up examples. A reply may be wrong. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
-  <p>GitHub Pages and Azure may process connection information. Your phone’s voice features and external sites such as ChatGPT have their own privacy settings. Never practise with confidential information.</p>`);
+  <h3>Saved in your course account</h3>
+  <p>Your username, a scrambled form of your password, your sign-ins, the number of steps you have finished, your notebook and your shortcuts. They are stored in Azure in India. Choose a nickname, not your email or PAN.</p>
+  <h3>Saved only on this device</h3>
+  <p>What you write in each step and the replies. They are removed from this device when you sign out.</p>
+  <h3>Sent to AI</h3>
+  <p>Your messages, photos, explanations and shortcut runs go to Azure OpenAI to get a reply. It may process them outside India. This course does not keep the photos or the chats. Microsoft may keep some for a short time to check for misuse. ${link('https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/openai/data-privacy', 'Microsoft’s data policy')}</p>
+  <p>Leave out names, account numbers, PAN, Aadhaar and client details.</p>
+  <h3>Other services</h3>
+  <p>GitHub and Azure can see ordinary connection details. ChatGPT, Google and your phone’s voice typing have their own privacy settings.</p>`);
 
 $('#sources').onclick = () => popup('Course notes & sources', `
-  <p>Reviewed 24 December 2026. Product screens and features can change.</p>
-  <h3>Using AI day to day</h3>
-  <p>Give it a job and a few details. Ask for a list, a message or a plan. Try “Make it shorter” or “What would you need to know first?” Check important facts before acting.</p>
-  <p>${link('https://www.incredibleindia.gov.in/en', 'Incredible India: find destinations')}</p>
-  <p>${link('https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq', 'OpenAI: use photos in a chat')}</p>
-  <h3>Using chat and voice</h3>
+  <p>Reviewed 24 December 2026. Apps change their buttons often, so a screen may look a little different.</p>
+  <p>The AI inside this course is GPT-5.5 on Azure OpenAI. The word scores, sums and tool steps you see are its real output. In the sum lesson, its calculator and slower “thinking” are switched off on purpose.</p>
+  <h3>How AI works</h3>
+  <p>${link('https://help.openai.com/en/articles/8313428-does-chatgpt-tell-the-truth', 'OpenAI: does ChatGPT tell the truth?')}</p>
+  <p>${link('https://platform.openai.com/tokenizer', 'OpenAI: see how text is cut into pieces')}</p>
+  <p>${link('https://help.openai.com/en/articles/8590148-memory-in-chatgpt', 'OpenAI: memory in ChatGPT')}</p>
+  <p>${link('https://openai.com/index/sycophancy-in-gpt-4o/', 'OpenAI: when ChatGPT flattered too much')}</p>
+  <h3>Using it</h3>
   <p>${link('https://chatgpt.com/download/', 'Official ChatGPT apps')}</p>
   <p>${link('https://help.openai.com/en/articles/12677804-what-is-chatgpt-faq', 'OpenAI: starting a chat')}</p>
-  <p>${link('https://help.openai.com/en/articles/8313428-does-chatgpt-tell-the-truth', 'OpenAI: checking answers')}</p>
   <p>${link('https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt', 'OpenAI: web search and sources')}</p>
-  <p>${link('https://support.google.com/websearch/answer/4815696?hl=en', 'Google: create and edit alerts')}</p>
+  <p>${link('https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq', 'OpenAI: photos in a chat')}</p>
+  <p>${link('https://support.google.com/docs/table/25273?hl=en', 'Google Sheets: list of formulas')}</p>
+  <p>${link('https://support.google.com/gboard/answer/2781851?hl=en', 'Google: voice typing')}</p>
+  <p>${link('https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/ios', 'Apple: dictation')}</p>
+  <h3>Work that runs by itself</h3>
   <p>${link('https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt', 'OpenAI: scheduled tasks')}</p>
   <p>${link('https://support.google.com/gemini/answer/17094710?hl=en-IN', 'Google: schedules in Gemini')}</p>
-  <p>${link('https://support.google.com/gboard/answer/2781851?hl=en', 'Google: voice typing')}</p>
-  <p>${link('https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/ios', 'Apple: dictation')}</p>`);
+  <p>${link('https://support.google.com/websearch/answer/4815696?hl=en', 'Google: alerts')}</p>`);
 
 function account() {
   popup('Your account', `<p>Signed in as <strong>${learner.name}</strong></p>
     <p>${learner.completed} of ${total} steps saved. Use the same username and password on your other device.</p>
+    <p>Signing out removes your practice chats from this device. Your steps, notebook and shortcuts stay in your account.</p>
     <button class="secondary wide" id="out">Sign out</button><p id="logout-error" role="alert"></p>`);
   $('#out').onclick = async event => {
     const button = event.currentTarget;
@@ -280,16 +303,18 @@ function account() {
     } catch (error) {
       if (error.status === 401) return signOut();
       button.disabled = false;
-      button.textContent = 'Try sign out again';
+      button.textContent = 'Try again';
       $('#logout-error').textContent = error.message;
     }
   };
 }
 
+// A message means the sign-in ran out. His practice work then stays on the device for when he signs in again.
 function signOut(message = '') {
+  if (message) saveWork();
+  else clearWork();
   token = null;
   learner = null;
-  notes = {};
   coachSession = undefined;
   setPref('access', null);
   history.replaceState(null, '');
@@ -303,7 +328,7 @@ function auth(create, message = '') {
       <div class="headline">
         <p class="eyebrow">12 short lessons · At your pace</p>
         <h1>AI for<br><em>every day.</em></h1>
-        <p class="lead">What could you get done in the next hour? Start with your own list. Then try messages, photos, shopping, travel and work.</p>
+        <p class="lead">It can write a letter in seconds. It can also get a sum wrong and sound completely sure. Find out why, then put it to work for you.</p>
       </div>${art}
     </section>
     <section class="paper signup" aria-labelledby="entry">
@@ -311,7 +336,7 @@ function auth(create, message = '') {
       <div class="switch">${create ? 'Already registered?' : 'New here?'} <button id="switch">${create ? 'Sign in' : 'Create account'}</button></div>
       <form id="login" novalidate>
         <label for="name">Username</label>
-        <input id="name" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" placeholder="${create ? 'Choose a name, no spaces' : 'Enter your username'}" required>
+        <input id="name" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" placeholder="${create ? 'Choose a name, no spaces' : 'Enter your username'}" required>
         <label for="password">Password</label>
         <div class="pass"><input id="password" name="password" type="password" autocomplete="${create ? 'new' : 'current'}-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="128" placeholder="${create ? 'At least 6 characters' : 'Enter your password'}" required>
           <button type="button" id="show" aria-label="Show password">Show</button></div>
@@ -319,9 +344,10 @@ function auth(create, message = '') {
         <p role="alert" id="error"></p>
         <button class="primary wide" id="submit">${create ? 'Create account & start' : action} ${icon('right')}</button>
       </form>
-      <p class="save-info">${icon('tick')} Progress saves across devices</p>
+      <p class="save-info">${icon('tick')} Your progress is saved for all your devices</p>
     </section>
   </div>`);
+  const submitLabel = $('#submit').innerHTML;
   $('#error').textContent = message;
   $('#switch').onclick = () => auth(!create);
   $('#show').onclick = event => {
@@ -352,6 +378,7 @@ function auth(create, message = '') {
       token = learner.token;
       setPref('access', token);
       setPref('returning', 'yes');
+      loadWork();
       if (create) {
         history.replaceState({ home: true }, '');
         openStep(0);
@@ -359,426 +386,192 @@ function auth(create, message = '') {
     } catch (error) {
       $('#error').textContent = error.message;
       $('#switch').disabled = $('#submit').disabled = false;
-      $('#submit').textContent = action;
+      $('#submit').innerHTML = submitLabel;
     } finally { pending = false; }
   };
 }
 
 const badge = name => `<span class="badge">${icon(name)}</span>`;
+
 function home() {
   history.replaceState({ home: true }, '');
   const count = learner.completed;
   const n = Math.floor(count / stepsPerLesson);
   const finished = count === total;
-  const headline = finished ? 'What can AI help with today?' : lessons[n].name;
-  const cta = finished ? 'Open my shortcuts' : count ? 'Continue learning' : 'Plan my next hour';
+  const step = finished ? null : lessons[n].steps[count % stepsPerLesson];
   page(`<section class="dashboard wrap">
     <div class="hero">
-      <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % 4 + 1} of 4`}</p>
-        <h1>${headline}</h1>
-        <p>${finished ? 'Use a saved routine, ask a new question or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'Choose two things on your list and let AI suggest a plan.'}</p>
-        <button class="primary" id="resume">${cta} ${icon('right')}</button>
-        ${finished ? '' : `<button id="shortcuts">${icon('clock')} My shortcuts</button>`}
+      <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % stepsPerLesson + 1} of 4`}</p>
+        <h1>${finished ? 'What can AI help with today?' : lessons[n].name}</h1>
+        <p>${finished ? 'Run one of your shortcuts, or go back to any lesson.' : count ? `Next: <b>${step.title}</b>` : 'Start with your own list for today. AI will put it in order, and you will tell it what it got wrong.'}</p>
+        <button class="primary" id="resume">${finished ? 'Open my shortcuts' : count ? 'Continue' : 'Plan my next hour'} ${icon('right')}</button>
       </div>${art}
     </div>
     <div class="row progress-title"><h2>Your progress</h2><strong>${n} of 12 lessons</strong></div>
     <progress aria-label="Course progress" max="${total}" value="${count}"></progress>
-    <div class="row status-line"><span>${icon('tick')} ${count} of ${total} steps saved</span>
-      <button id="coach">${icon('star')} AI coach</button><button id="guide">${icon('book')} Prompt book</button></div>
+    <div class="row status-line"><span>${icon('tick')} ${count} of ${total} steps saved</span></div>
+    <div class="mine-row"><button class="secondary" id="notebook">${icon('book')} My notebook</button>
+      <button class="secondary" id="shortcuts">${icon('clock')} My shortcuts</button>
+      <button class="secondary" id="coach">${icon('star')} AI coach</button></div>
     <div class="modules">${parts.map((part, p) => `<section><h3>${part}</h3><div class="paper module">
       ${lessons.slice(p * 3, p * 3 + 3).map((lesson, i) => {
         const j = p * 3 + i;
         const status = j < n ? 'done' : j === n ? 'current' : 'later';
         return `<button class="lesson ${status}" data-lesson="${j}" ${j > n ? 'disabled' : ''}>${badge(lesson.icon)}
-          <span>${j + 1}. ${lesson.name}<small>${j < n ? 'Complete · Review' : j === n ? 'Up next · ' + lesson.time + ' min' : lesson.time + ' min · After lesson ' + j}</small></span>
+          <span>${j + 1}. ${lesson.name}<small>${j < n ? 'Done. Tap to look back' : j === n ? 'Up next' : `After lesson ${j}`}</small></span>
           ${icon(j < n ? 'tick' : j === n ? 'next' : 'lock')}</button>`;
       }).join('')}</div></section>`).join('')}</div>
   </section>`);
-  $('#resume').onclick = finished ? () => shortcuts() : () => openStep(learner.completed);
-  if ($('#shortcuts')) $('#shortcuts').onclick = () => shortcuts();
+  $('#resume').onclick = () => finished ? shortcuts() : openStep(learner.completed);
+  $('#shortcuts').onclick = () => shortcuts();
+  $('#notebook').onclick = notebook;
   $('#coach').onclick = () => openCoach(Math.min(n + 1, lessons.length));
-  $('#guide').onclick = guide;
-  document.querySelectorAll('[data-lesson]').forEach(btn => {
-    const i = Number(btn.dataset.lesson);
-    btn.onclick = () => openStep(i === n ? count : i * 4);
+  main.querySelectorAll('[data-lesson]').forEach(button => {
+    const i = Number(button.dataset.lesson);
+    button.onclick = () => openStep(i === n ? count : i * stepsPerLesson);
   });
 }
 
-function copyButton(label = 'Copy message') {
-  return `<button class="copy secondary">${icon('copy')} ${label}</button><small role="status"></small>`;
-}
-function wireCopy(container) {
-  container.querySelectorAll('.copy').forEach(button => {
-    button.onclick = async () => {
-      const source = button.previousElementSibling;
-      const text = source.value ?? source.textContent;
-      if (!text.trim()) {
-        button.nextElementSibling.textContent = 'Enter your message first.';
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(text);
-        button.innerHTML = `${icon('tick')} Copied`;
-        button.nextElementSibling.textContent = 'Touch and hold where you want the text, then tap Paste.';
-      } catch {
-        button.nextElementSibling.textContent = 'Copy is unavailable. Type the message or use your keyboard microphone instead.';
-      }
+const noteList = () => lessons.map((lesson, i) => [i + 1, lesson, learner.notebook[i + 1]]).filter(([, , text]) => text);
+
+function notebook() {
+  const list = noteList();
+  popup('My notebook', list.length ? '<p>What you wrote at the end of each lesson. You can change it.</p><div id="notes"></div>'
+    : '<p>Nothing here yet. At the end of each lesson you write a short note in your own words. It will be kept here.</p>');
+  if (!list.length) return;
+  $('#notes').append(...list.map(([number, lesson, text]) => {
+    const id = `note-${number}`;
+    const field = make('textarea', { id, rows: 3, maxLength: 1200, value: text });
+    const status = make('p', { role: 'status' });
+    const problem = make('p', { role: 'alert' });
+    const save = make('button', { type: 'button', class: 'secondary', hidden: true }, 'Save change');
+    field.oninput = () => {
+      save.hidden = !field.value.trim() || field.value.trim() === learner.notebook[number];
+      status.textContent = problem.textContent = '';
     };
-  });
+    save.onclick = async () => {
+      const who = learner;
+      save.disabled = true;
+      try {
+        const { notebook: saved } = await request('saveNote', { lesson: number, text: field.value.trim() });
+        who.notebook = saved;
+        save.hidden = true;
+        status.textContent = 'Saved.';
+      } catch (error) {
+        if (error.status === 401 && learner === who) return signOut(error.message);
+        problem.textContent = error.message;
+      } finally { save.disabled = false; }
+    };
+    return make('div', { class: 'note' }, make('label', { for: id }, `${number}. ${lesson.name}`), field, save, status, problem);
+  }));
 }
 
-function recipe([label, text]) {
-  return `<details><summary>${label}</summary><textarea rows="5" aria-label="Edit example: ${label}">${text}</textarea>${copyButton()}</details>`;
-}
-
-function guide() {
-  popup('Your everyday prompt book', `<p>Tap a task, change the details to suit you and copy it into your AI chat. Leave out private information.</p>
-    ${recipes.map(recipe).join('')}
-    <p>${link(chat[1], 'Open ChatGPT')}</p>
-    <p>${link(alerts[1], 'Open Google Alerts')}</p>
-    <p><strong>Before using a reply:</strong> check the original, recalculate figures and review anything you send.</p>`);
-  wireCopy(modal);
-}
-
-function toolHelp(mode) {
-  if (mode === 'install') return `<details><summary>Prefer an app?</summary>
-    <p>Use the official ChatGPT app by OpenAI. Tap Install on ${link('https://play.google.com/store/apps/details?id=com.openai.chatgpt', 'Android')} or Get on ${link('https://apps.apple.com/app/chatgpt/id6448311069', 'iPhone')}. Open it and sign in. The web version works too.</p></details>`;
-  if (mode === 'schedule' || mode === 'manage') return `<details><summary>${mode === 'schedule' ? 'No Scheduled option? Try Gemini' : 'Using Gemini instead?'}</summary>
-    <p>Use only one service. ${link('https://gemini.google.com/', 'Open Gemini')} with a personal Google account. Tasks require Gemini History to be on and may not be available for every account.</p>
-    ${mode === 'schedule' ? '<p>Tap <b>Task</b> near the message box. Paste the same request, select a weekly daytime window if prompted, and submit. Look for the saved schedule.</p>' : ''}
-    <p>In a browser, open Gemini’s menu → <b>Scheduled</b>. Find the active task. Check or edit the timing. Look under the three dots for <b>Run now</b> to test it, or pause it there.</p>
-    <p>If neither tool offers scheduling, use the weekly Google Alert you created in lesson 9. The email is automatic, but you will run the AI brief yourself.</p>
-    <button id="manual" class="secondary wide">Use my weekly alert instead</button></details>`;
-  return '';
-}
-
-const observations = {
-  install: ['What line would you use?', 'A few words from the invitation'],
-  idea: ['What idea will you test?', 'A few words from the answer'],
-  trial: ['What would you do on Monday?', 'Name one first action'],
-  compare: ['How much does A cost with delivery?', 'Enter the total in rupees'],
-  opening: ['Your preferred opening line', 'Use fictional details'],
-  photo: ['One detail you checked', 'For example, the time or place'],
-  notice: ['What did the assistant say?', 'A date or “Not stated”'],
-  research: ['What did you find?', 'Opening hours or “Not confirmed”'],
-  source: ['Visitor page title or link', 'Paste or type what you opened'],
-  briefAction: ['Which stop would you keep?', 'A place or break in the plan'],
-  schedule: ['Name shown in the saved task', 'Read it from the task list'],
-  manage: ['When does it run next?', 'Day and time window'],
-  manual: ['Topic shown under My Alerts', 'Your saved alert topic'],
-  frequency: ['How often is it set to run?', 'Read the frequency in Google Alerts']
-};
-
-const referenceFields = {
-  install: ['meeting', 'agenda'], explain: ['subject', 'explain'], idea: ['ideas'], trial: ['idea'],
-  opening: ['reminder', 'request'], briefAction: ['research', 'source'], alert: ['topic'],
-  preview: ['topic'], schedule: ['preview'], manage: ['schedule']
-};
-
-const practiceHints = {
-  compare: 'Ask for a table showing the cost of all 20 chairs, delivery included. Ask which supplier can meet your deadline.',
-  research: 'Name the place and date. Ask for current opening times, ticket prices and a link to the official visitor page.',
-  excel: 'Name the input cells, say what should appear in the result cell and ask for two test cases.',
-  preview: 'Include a topic, how recent the news should be, a source link and the length you want.',
-  notice: 'Ask AI for the exact date. Ask it to say if the notice leaves that out.'
-};
-
-function manualBrief(mode) {
-  const setup = mode === 'schedule';
-  return live(setup ? 'Use a weekly email instead' : 'Check your email alert',
-    'This alternative sends matching links automatically. It does not run ChatGPT for you.', setup ? briefing : '',
-    setup ? ['Copy this briefing request into a note on your phone.', 'Open Google Alerts. Find your topic from lesson 9 and check that it is still listed.']
-      : ['Open Google Alerts. Tap the pencil beside your topic. Confirm At most once a week and the email address. Save any changes.',
-         'When a matching email arrives, open the article. Run your saved request in ChatGPT and check the links.'],
-    setup ? 'I saved my request' : 'I checked my alert', 'Only the news alert is automated. To stop it, use the bin beside the alert in Google Alerts.',
-    alerts, setup ? 'manual' : 'frequency');
-}
-
-function exercise(s, lessonNumber) {
-  if (lessonNumber === 1) return dailyActivity(s.kind);
-  if (s.kind === 'routine') return '<div id="routine"></div>';
-  if (s.kind === 'live') {
-    const [tool, url] = s.tool;
-    const observation = observations[s.help];
-    const facts = ['compare', 'notice', 'excel'].includes(s.help);
-    const inCourse = [3, 4, 5, 6, 7, 10].includes(lessonNumber) && s.help !== 'photo';
-    return `<div class="tag">${icon('open')} ${inCourse ? 'Real task · AI coach or ChatGPT' : `Real task · ${tool}`}</div>
-      ${s.help === 'photo' ? `<div class="sample notice"><p>${noticeText}</p>${copyButton('Copy notice text')}</div>` : ''}
-      <div class="sample" id="reference" hidden><strong>${facts ? 'Practice facts' : 'Your earlier notes'}</strong><p id="reference-text"></p>
-        ${facts ? copyButton('Copy facts') + '<small>Paste these facts into your message and add your own question.</small>' : ''}</div>
-      ${s.prompt ? `<label for="live-text">${s.tool === alerts ? 'Your search words' : 'Your message in your own words'}</label>
-        <textarea id="live-text" rows="4" maxlength="1200" placeholder="Type or use the keyboard microphone"></textarea>${copyButton()}
-        <details><summary>Need a hint?</summary><p id="live-hint"></p></details>` : ''}
-      ${inCourse ? `<button class="primary wide" id="run-here">${icon('star')} Try my message here</button>
-        <p class="example">${s.instructions.at(-1)}</p><details><summary>Use ChatGPT instead</summary>` : ''}
-      <a class="launch" href="${url}" target="_blank" rel="noopener noreferrer">Open ${tool} ${icon('open')}</a>
-      <ol class="instructions">${s.instructions.map(item => `<li>${item}</li>`).join('')}</ol>
-      ${inCourse ? '</details>' : ''}
-      ${toolHelp(s.help)}
-      <div class="return"><strong>${inCourse ? 'Your turn' : 'Back in the course'}</strong>
-      ${observation ? `<label for="observed">${observation[0]}</label><input id="observed" autocomplete="off" maxlength="350" placeholder="${observation[1]}">` : ''}
-      <small>${inCourse ? 'Check the answer yourself before continuing.' : `Confirm what you did. The course cannot see your ${tool} activity.`}</small>
-      <button class="primary wide" id="tried">${s.confirm} ${icon('tick')}</button></div>`;
-  }
-  if (s.kind === 'write') {
-    return `<label for="entry-text">${s.label}</label><input id="entry-text" maxlength="180" placeholder="Type or use your keyboard mic" autocomplete="off">
-      <details><summary>Need a hint?</summary><p>For example: ${s.example}</p><p id="built"></p></details>
-      <button id="check" class="primary wide">Use my words ${icon('right')}</button>
-      <button class="secondary wide" id="improve" hidden>${icon('star')} Improve my prompt</button>`;
-  }
-  if (s.kind === 'repair') {
-    return `<div class="sample"><strong>Original information</strong><p>${s.source}</p></div>
-      <label for="correction">${s.label}</label>
-      <input id="correction" ${s.numeric ? 'inputmode="numeric"' : ''} autocomplete="off" maxlength="80" value="${s.start}">
-      <button class="primary wide" id="check">Check my correction</button>`;
-  }
-  if (s.kind === 'lab') {
-    const [min, max, initial, step] = s.range;
-    return `<div class="experiment"><div class="tag">${icon('calc')} Working example · Updates as you move</div>
-      <label for="range">${s.label}: <output id="amount" for="range">${initial}</output></label>
-      <div class="row slider"><button id="minus" aria-label="Decrease">−</button>
-      <input type="range" id="range" min="${min}" max="${max}" value="${initial}" step="${step}">
-      <button id="plus" aria-label="Increase">+</button></div>
-      <div class="sample"><p id="result" aria-live="polite"></p>${s.carry ? copyButton('Copy my draft') : ''}</div></div>
-      <button class="primary wide" id="check">Check the result</button>`;
-  }
-  if (s.kind === 'trim') {
-    return `<div class="phrases">${s.phrases.map(phrase => `<button aria-pressed="false">${phrase}</button>`).join(' ')}</div>
-      <div class="sample"><strong>Your revised message</strong><p id="revised" aria-live="polite"></p></div>
-      <button class="primary wide" id="check">Check the draft</button>`;
-  }
-  throw new Error('Unsupported course activity: ' + s.kind);
-}
-
-function listen() {
-  if (reading) return stopReading();
-  const text = [...main.querySelectorAll('h1,.question p,.question label,.day-tasks button,.phrases button,.sample strong,#live-text,#day-question,li,#feedback p')].filter(node => node.getClientRects().length);
-  const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.value || node.innerText))].join('. '));
-  reading = speech;
-  speech.lang = 'en-IN';
-  speech.rate = 0.9;
-  $('#listen').textContent = 'Stop reading';
-  speech.onend = () => { if (reading === speech) stopReading(); };
-  speech.onerror = () => {
-    if (reading !== speech) return;
-    stopReading();
-    $('#audio-note').textContent = 'Audio is unavailable on this device. You can use A+ for larger text.';
-  };
-  speechSynthesis.speak(speech);
-}
-
-function openStep(index) {
+async function openStep(index) {
   if (index >= total || index > learner.completed) return home();
   if (history.state?.home) history.pushState({ lesson: true }, '');
-  const lessonNumber = Math.floor(index / stepsPerLesson) + 1;
-  const lesson = lessons[lessonNumber - 1];
-  const pos = index % 4;
-  const original = lesson.steps[pos];
-  const s = notes.manualBrief && ['schedule', 'manage'].includes(original.help) ? manualBrief(original.help) : original;
+  const number = Math.floor(index / stepsPerLesson) + 1;
+  const lesson = lessons[number - 1];
+  const position = index % stepsPerLesson;
+  const step = lesson.steps[position];
   const review = index < learner.completed;
   page(`<div class="study wrap">
     <div class="row top"><button id="back">${icon('left')} Lessons</button>
     <button id="coach">${icon('star')} AI coach</button>
     ${'speechSynthesis' in window ? `<button id="listen">${icon('sound')} Listen</button>` : ''}</div>
     <small role="status" id="audio-note"></small>
-    <div class="row step-cap"><span>${review ? 'Review' : 'Lesson'} ${Math.floor(index / 4) + 1} of 12</span><span>Step ${pos + 1} of 4</span></div>
-    <div class="progress-dots" aria-hidden="true">${lesson.steps.map((_, i) => `<i class="${i < pos ? 'done' : i === pos ? 'now' : ''}"></i>`).join('')}</div>
+    <div class="row step-cap"><span>${review ? 'Looking back at lesson' : 'Lesson'} ${number} of 12</span><span>Step ${position + 1} of 4</span></div>
+    <div class="progress-dots" aria-hidden="true">${lesson.steps.map((_, i) => `<i class="${i < position ? 'done' : i === position ? 'now' : ''}"></i>`).join('')}</div>
     <section class="paper task">
       <p class="topic">${icon(lesson.icon)} ${lesson.name}</p>
-      <h1>${s.title}</h1>
-      <div class="question"><p>${s.intro}</p><div id="exercise">${exercise(s, lessonNumber)}</div></div>
-      <div id="feedback" role="status"></div>
-      <div id="save" aria-live="polite"></div>
+      <h1>${step.title}</h1>
+      <p class="lead-in">${step.intro}</p>
+      <div id="exercise"></div>
+      <div id="save"></div>
       <div id="next"></div>
     </section>
-    ${pos ? `<button id="previous">${icon('left')} Previous step</button>` : ''}
+    ${position ? `<button id="previous">${icon('left')} Previous step</button>` : ''}
   </div>`);
   const screen = view;
-  let solved = false;
+  const who = learner;
+  const here = () => view === screen && learner === who;
+  const finalStep = position === stepsPerLesson - 1;
   $('#back').onclick = home;
-  $('#coach').onclick = () => openCoach(lessonNumber);
-  if ($('#improve')) $('#improve').onclick = () => openCoach(lessonNumber,
-    `Help me improve this prompt. Give one specific suggestion, then show a better version without adding facts:\n${$('#entry-text').value.trim()}`);
-  if ($('#run-here')) $('#run-here').onclick = () => openCoach(lessonNumber, $('#live-text').value.trim());
+  $('#coach').onclick = () => openCoach(number);
   if ($('#listen')) $('#listen').onclick = listen;
-  if ($('#previous')) $('#previous').onclick = () => openStep(index - 1);
-  const reveal = node => {
-    if (node.getBoundingClientRect().bottom > window.innerHeight - 18) node.scrollIntoView({ block: 'end' });
+  if (position) $('#previous').onclick = () => openStep(index - 1);
+
+  const root = $('#exercise');
+  const earlier = !position && learner.notebook[number - 1];
+  if (earlier) root.append(make('div', { class: 'recall' }, make('b', {}, 'From your notebook'), make('p', {}, earlier)));
+
+  const restart = () => {
+    delete work.trail[index + 1];
+    saveWork();
+    openStep(index);
   };
-  function hint(text) {
-    stopReading();
-    $('#feedback').innerHTML = `<div class="hint"><strong>Try again</strong><p>${text}</p></div>`;
-    reveal($('#feedback'));
+  const showNext = quiet => {
+    $('#next').replaceChildren(
+      make('button', { type: 'button', class: quiet === true ? 'secondary wide' : 'primary wide', onclick: () => finalStep ? milestone(index) : openStep(index + 1) }, finalStep ? 'Finish the lesson' : 'Next step', svg('right')),
+      work.trail[index + 1]?.done.length ? make('button', { type: 'button', class: 'wide', onclick: restart }, 'Do this step again') : '');
+  };
+  if (review) showNext(true);
+
+  const activity = task(root, index + 1, screen);
+  let passed = false;
+  try {
+    await step.run(activity);
+  } catch (error) {
+    if (!here()) return;
+    if (error !== skipped) {
+      console.error(error);
+      return root.append(make('p', { role: 'alert' }, 'Something went wrong in this step.'),
+        make('button', { type: 'button', class: 'secondary wide', onclick: restart }, 'Do this step again'));
+    }
+    passed = true;
   }
-  async function finish(feedback = s.good) {
-    if (solved) return;
-    solved = true;
-    stopReading();
-    $('#exercise').querySelectorAll('button:not(.copy, #improve, #run-here),input').forEach(el => { el.disabled = true; });
-    $('#exercise').querySelectorAll('textarea').forEach(el => { el.readOnly = true; });
-    $('#feedback').innerHTML = `<div class="good"><strong>${icon('tick')} Step complete</strong><p></p></div>`;
-    $('#feedback .good p').textContent = feedback;
-    await save();
-  }
+  if (!here()) return;
+
+  const status = $('#save');
   async function save() {
-    const status = $('#save');
-    if (!review && learner.completed <= index) {
-      const currentUser = learner;
-      status.textContent = 'Saving your step…';
-      if ($('#plan-result') && !$('#plan-result').hidden) $('#plan-result').scrollIntoView({ block: 'start' });
-      else reveal(status);
-      try {
-        const updated = await request('progress', { step: index + 1 });
-        if (currentUser !== learner) return;
-        learner.completed = Math.max(learner.completed, updated.completed);
-        if (screen !== view) {
-          if ($('#resume')) home();
-          return;
-        }
-      } catch (error) {
-        if (screen !== view) return;
-        if (error.status === 401) return signOut(error.message);
-        status.innerHTML = '<p role="alert"></p><button class="primary wide" id="retry">Try saving again</button>';
-        status.querySelector('p').textContent = 'Save not confirmed. ' + error.message;
-        $('#retry').onclick = save;
-        return reveal(status);
-      }
+    const note = activity.note && activity.note !== who.notebook[number] && (!review || activity.fresh) ? activity.note : '';
+    if (!note && who.completed > index) return showNext();
+    status.replaceChildren(make('p', { class: 'saved', role: 'status' }, 'Saving…'));
+    try {
+      if (note) who.notebook = (await request('saveNote', { lesson: number, text: note })).notebook;
+      if (who.completed <= index) who.completed = (await request('progress', { step: index + 1 })).completed;
+    } catch (error) {
+      if (!here()) return;
+      if (error.status === 401) return signOut(error.message);
+      return status.replaceChildren(make('p', { role: 'alert' }, `Not saved yet. ${error.message}`),
+        make('button', { type: 'button', class: 'primary wide', onclick: save }, 'Save again'));
     }
-    status.innerHTML = `${icon('tick')} ${review ? 'Already saved' : 'Saved'} · ${learner.completed} of ${total} steps`;
-    $('#next').innerHTML = `<button class="primary wide">${pos < 3 ? 'Next step' : 'Finish lesson'} ${icon('right')}</button>`;
-    $('#next button').onclick = () => pos < 3 ? openStep(index + 1) : milestone(index, review);
-    if (!$('#plan-result')) reveal($('#next'));
-    else if (review) $('#plan-result').scrollIntoView({ block: 'start' });
+    if (here()) {
+      status.replaceChildren(make('p', { class: 'saved', role: 'status' }, svg('tick'), passed ? 'Skipped for now. You can come back to it from Lessons' : note ? 'Saved, and your note is in My notebook' : 'Saved'));
+      showNext();
+    } else if (learner === who && $('#resume')) home();
   }
-  wireCopy(main);
-  if (lessonNumber === 1) {
-    wireDay(s.kind, finish, hint);
-  } else if (s.kind === 'routine') {
-    routineEditor($('#routine'), {
-      title: 'My daily shortcut', job: notes.job || '',
-      pause: notes.pause || '', mode: 'draft', cadence: 'manual'
-    }, finish);
-  } else if (s.kind === 'lab') {
-    const range = $('#range');
-    const update = () => {
-      const n = range.valueAsNumber;
-      $('#amount').textContent = n.toLocaleString('en-IN');
-      $('#minus').disabled = n <= Number(range.min);
-      $('#plus').disabled = n >= Number(range.max);
-      $('#result').textContent = s.calculate(n);
-      if (s.carry) {
-        $('.copy').innerHTML = `${icon('copy')} Copy my draft`;
-        $('.copy').nextElementSibling.textContent = '';
-      }
-      $('#feedback').replaceChildren();
-    };
-    range.oninput = update;
-    $('#minus').onclick = () => { range.stepDown(); update(); };
-    $('#plus').onclick = () => { range.stepUp(); update(); };
-    update();
-    $('#check').onclick = () => {
-      if (!s.target(range.valueAsNumber)) return hint(s.hint);
-      if (s.carry) notes[s.carry] = $('#result').textContent;
-      finish();
-    };
-  } else if (s.kind === 'repair') {
-    const input = $('#correction');
-    input.onfocus = () => input.select();
-    $('#check').onclick = () => {
-      const value = input.value.trim();
-      if (!s.accept(s.numeric ? value.replace(/[₹, ]/g, '') : value)) return hint(s.hint);
-      finish();
-    };
-  } else if (s.kind === 'write') {
-    const field = $('#entry-text');
-    const update = () => {
-      const value = field.value.trim();
-      $('#built').textContent = value ? `One way to phrase it: ${s.compose(value, notes)}` : '';
-      $('#improve').hidden = !value;
-      $('#feedback').replaceChildren();
-    };
-    field.oninput = update;
-    $('#check').onclick = () => {
-      if (!field.value.trim()) return hint('Type or speak a few words. Tap “Need a hint?” if you’re stuck.');
-      if (s.carry) notes[s.carry] = field.value.trim();
-      finish();
-    };
-  } else if (s.kind === 'trim') {
-    const phrases = [...main.querySelectorAll('.phrases button')];
-    const kept = () => phrases.filter(b => b.getAttribute('aria-pressed') === 'false').map(b => b.textContent);
-    const update = () => {
-      $('#revised').textContent = kept().join(' ') + '.';
-      $('#feedback').replaceChildren();
-    };
-    phrases.forEach(b => {
-      b.onclick = () => {
-        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-        update();
-      };
-    });
-    update();
-    $('#check').onclick = () => {
-      if (kept().join(' ') !== s.phrases.slice(0, 2).join(' ')) return hint(s.hint || 'Keep the request for the register. Remove the deadline and the penalty.');
-      finish();
-    };
-  } else if (s.kind === 'live') {
-    const draft = $('#live-text');
-    const references = (referenceFields[s.help] || []).map(k => notes[k]).filter(Boolean);
-    if (s.help === 'notice') references.push(noticeText);
-    if (s.help === 'compare' || s.help === 'excel') references.push(s.prompt);
-    if (references.length) {
-      $('#reference-text').textContent = references.join('\n');
-      $('#reference').hidden = false;
-    }
-    if (draft) {
-      const example = typeof s.prompt === 'function' ? s.prompt({}) : s.prompt;
-      $('#live-hint').textContent = practiceHints[s.help] || `For example: ${example}`;
-      const update = () => {
-        const copy = draft.nextElementSibling;
-        copy.disabled = !draft.value.trim();
-        if ($('#run-here')) $('#run-here').disabled = copy.disabled;
-        copy.innerHTML = `${icon('copy')} Copy message`;
-        copy.nextElementSibling.textContent = '';
-        $('#feedback').replaceChildren();
-      };
-      draft.oninput = update;
-      update();
-    }
-    if ($('#manual')) $('#manual').onclick = () => { notes.manualBrief = true; openStep(index); };
-    $('#tried').onclick = () => {
-      if (draft && !draft.value.trim()) return hint('Your message is empty. Add your request first.');
-      if (s.help === 'preview') notes.preview = draft.value;
-      const field = $('#observed');
-      if (field) {
-        if (!field.value.trim()) return hint('Enter what you found in the tool. You can speak using your keyboard microphone.');
-        notes[s.help] = field.value.trim();
-        if (s.help === 'compare') {
-          const amount = field.value.replace(/[₹, ]/g, '');
-          if (amount !== '38000') return hint('Multiply ₹1,800 by 20, then add one ₹2,000 delivery charge. Enter the total, not the unit price.');
-        }
-      }
-      finish();
-    };
-  }
+  save();
 }
 
-function milestone(index, review) {
-  const number = (index + 1) / 4;
+function milestone(index) {
+  const number = (index + 1) / stepsPerLesson;
   const final = number === lessons.length;
   page(`<div class="study wrap"><section class="paper milestone">
-    ${badge('award')}<p class="eyebrow">${review ? 'Review complete' : `Lesson ${number} of 12 complete`}</p>
+    ${badge('award')}<p class="eyebrow">Lesson ${number} of 12 complete</p>
     <h1>${final ? 'You’ve completed the course!' : lessons[number - 1].name}</h1>
-    <p>${number === 11 && notes.manualBrief ? 'You can use an automatic email alert to start a manual AI briefing.' : lessons[number - 1].skill}</p>
+    <p>${lessons[number - 1].skill}</p>
+    <div id="my-notes"></div>
     <progress max="${total}" value="${learner.completed}" aria-label="Overall progress"></progress>
     <p class="saved">${icon('tick')} ${learner.completed} of ${total} steps saved</p>
-    ${recipe(recipes[number - 1])}
-    ${final ? '<p>Tomorrow, choose one small task. Try your saved shortcut and change what didn’t work.</p>' : `<p>Up next: <strong>${lessons[number].name}</strong></p>`}
+    <p>${final ? 'Tomorrow, give AI one real job from your day.' : `Up next: <strong>${lessons[number].name}</strong>`}</p>
     <button class="primary wide" id="more">${final ? 'Open my shortcuts' : `Start lesson ${number + 1}`} ${icon('right')}</button>
     <button id="back">Back to lessons</button>
   </section></div>`);
-  wireCopy(main);
+  const notes = noteList().filter(([n]) => final || n === number);
+  if (notes.length) $('#my-notes').append(make('h2', {}, final ? 'What you now know, in your words' : 'In your words'),
+    ...notes.map(([n, lesson, text]) => make('div', { class: 'recall' }, final ? make('b', {}, `${n}. ${lesson.name}`) : '', make('p', {}, text))));
   $('#back').onclick = home;
-  $('#more').onclick = final ? () => shortcuts() : () => openStep(index + 1);
+  $('#more').onclick = () => final ? shortcuts() : openStep(index + 1);
 }
 
 async function restore() {
@@ -786,6 +579,7 @@ async function restore() {
   page('<p class="centre" role="status">Finding your saved step…</p>');
   try {
     learner = await request('me');
+    loadWork();
     home();
   } catch (error) {
     if (error.status === 401) return signOut(error.message);
@@ -796,25 +590,29 @@ async function restore() {
 }
 
 async function refreshHome() {
-  if (!learner || !$('#resume')) return;
+  if (!learner || !$('#resume') || modal.open) return;
   const screen = view;
   try {
     const latest = await request('me');
-    if (screen === view && latest.completed > learner.completed) {
+    if (screen !== view || modal.open) return;
+    learner.notebook = latest.notebook;
+    if (latest.completed > learner.completed) {
       learner.completed = latest.completed;
       home();
     }
   } catch (error) {
     if (screen !== view) return;
     if (error.status === 401) return signOut(error.message);
-    $('.status-line span').textContent = 'Unable to refresh. Check your connection and reopen the course.';
+    $('.status-line span').textContent = 'Could not refresh. Check your connection and open the course again.';
   }
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') refreshHome();
-  else stopReading();
+  if (document.visibilityState === 'visible') return refreshHome();
+  stopReading();
+  saveWork();
 });
+window.addEventListener('pagehide', saveWork);
 window.addEventListener('popstate', () => { if (learner) home(); });
 window.addEventListener('pageshow', event => { if (event.persisted && !$('#exercise')) restore(); });
 window.addEventListener('storage', event => { if (event.key === key + 'access') location.reload(); });
