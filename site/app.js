@@ -1,0 +1,534 @@
+'use strict';
+
+const $ = selector => document.querySelector(selector);
+const main = $('#main');
+const modal = $('#modal');
+const api = 'https://ai-pathshala-s2c.azurewebsites.net/api/course/';
+const stepsPerLesson = 4;
+const total = lessons.length * stepsPerLesson;
+const key = 'pathshala.v1.';
+let learner;
+let pending = false;
+let view = 0;
+let reading;
+
+const paths = {
+  right: 'M4 12h16m-7-7 7 7-7 7',
+  left: 'M20 12H4m7-7-7 7 7 7',
+  next: 'm9 5 7 7-7 7',
+  tick: 'm4 13 5 5L20 6',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5 2.2q-2 1-2 3M12 17h.01',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
+  book: 'M12 6c-3-2-7-2-10-2v15q5-1 10 1 5-2 10-1V4q-6 0-10 2v14',
+  user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2',
+  close: 'm6 6 12 12M18 6 6 18',
+  sound: 'M3 9h4l5-4v14l-5-4H3zm13 0q3 3 0 6m3-9q6 6 0 12',
+  copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
+  open: 'M14 3h7v7m0-7L10 14M10 4H4v16h16v-6',
+  star: 'M12 2q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10Z',
+  chat: 'M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 4V7q0-3 3-3ZM8 9h8m-8 4h5',
+  mic: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0Zm-4 5a7 7 0 0 0 14 0m-7 7v4m-3 0h6',
+  phone: 'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2ZM10 18h4',
+  edit: 'm4 16 13-13 4 4L8 20l-5 1zM14 6l4 4',
+  letter: 'M2 5h20v14H2zm0 0 10 8L22 5',
+  note: 'M5 2h10l4 4v16H5zM9 9h6m-6 4h6m-6 4h4',
+  grid: 'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
+  calc: 'M5 2h14v20H5zM8 6h8v3H8zM9 13h1m4 0h1m-6 4h1m4 0h1',
+  search: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2 6 6 6',
+  shield: 'M12 2 3 6q0 12 9 16 9-4 9-16zM8 12l3 3 5-6',
+  award: 'M19 9A7 7 0 1 1 5 9a7 7 0 1 1 14 0ZM7 14 5 22l7-3 7 3-2-8m-8-5 2 2 4-4'
+};
+const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+const art = '<img class="art" src="morning.svg" width="620" height="340" alt="">';
+const link = (url, label) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label} ${icon('open')}</a>`;
+const getPref = name => {
+  try { return localStorage.getItem(key + name); }
+  catch { return null; }
+};
+function setPref(name, value) {
+  try {
+    if (value) localStorage.setItem(key + name, value);
+    else localStorage.removeItem(key + name);
+  } catch {
+    $('#storage').textContent = 'This browser blocks storage. You may need to sign in again next time.';
+  }
+}
+let token = getPref('access');
+document.documentElement.classList.toggle('large', getPref('large') === 'yes');
+const storageWarning = document.createElement('p');
+storageWarning.id = 'storage';
+storageWarning.setAttribute('role', 'status');
+main.before(storageWarning);
+
+async function request(action, body = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let response, data;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    response = await fetch(api + action, {
+      method: 'POST', body: JSON.stringify(body), headers, signal: controller.signal, cache: 'no-store'
+    });
+    data = await response.json();
+  } catch {
+    throw new Error('Could not connect. Check your internet and try again.');
+  } finally { clearTimeout(timer); }
+  if (!response.ok) {
+    const error = new Error(data.error || 'The course is unavailable right now. Please retry.');
+    error.status = response.status;
+    throw error;
+  }
+  if (!Number.isInteger(data.completed) || data.completed < 0 || data.completed > total ||
+      !/^[a-zA-Z0-9_]{3,24}$/.test(data.name) || (['register', 'login'].includes(action) && !data.token)) {
+    throw new Error('Could not confirm your progress. Please try again.');
+  }
+  return data;
+}
+
+function toolbar() {
+  const large = document.documentElement.classList.contains('large');
+  $('#tools').innerHTML = `<button id="size" aria-label="${large ? 'Standard' : 'Larger'} text"><b>A${large ? '−' : '+'}</b><span>${large ? 'Standard' : 'Larger'} text</span></button>
+    <button id="help">${icon('help')} Help</button>
+    ${learner ? `<button id="account" aria-label="My account">${icon('user')}<span>Account</span></button>` : ''}`;
+  $('#size').onclick = () => {
+    document.documentElement.classList.toggle('large');
+    setPref('large', large ? null : 'yes');
+    toolbar();
+    $('#size').focus({ preventScroll: true });
+  };
+  $('#help').onclick = help;
+  if (learner) $('#account').onclick = account;
+}
+
+function stopReading() {
+  if (reading) {
+    reading = null;
+    speechSynthesis.cancel();
+    if ($('#listen')) $('#listen').innerHTML = `${icon('sound')} Listen`;
+  }
+}
+
+function page(html) {
+  view++;
+  stopReading();
+  if (modal.open) modal.close();
+  toolbar();
+  main.innerHTML = html;
+  document.title = `${main.querySelector('h1')?.innerText || 'Your course'} · AI Pathshala`;
+  main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+function popup(title, content) {
+  stopReading();
+  modal.innerHTML = `<div class="row"><h2 id="modal-title">${title}</h2><button id="close" aria-label="Close">${icon('close')}</button></div>${content}<button id="done" class="secondary wide">Close</button>`;
+  $('#done').onclick = $('#close').onclick = () => modal.close();
+  modal.showModal();
+  modal.scrollTop = 0;
+}
+
+function help() {
+  popup('How to use this course', `${learner
+    ? `<p>Tap the green button to continue. Do one small task at a time. A hint means you can try again. There is no timer or mark.</p>
+       <p>Wait for “Saved” before leaving. Tap <b>Lessons</b> to see your progress or repeat a completed lesson.</p>
+       <p>Tap <b>Listen</b> to hear a step if your device supports it. Tap <b>A+</b> to enlarge the text.</p>`
+    : `<p><b>First visit:</b> pick a username you will remember. Make a new password of at least 10 characters. Tap <b>Create account</b>.</p>
+       <p><b>Returning:</b> tap <b>Sign in</b> and use the same details on your phone or computer. If you see a lesson list, you are already signed in.</p>
+       <p>Keep your details safe. There is no email or password reset. Never reuse your banking password.</p>`}
+    <p>Examples are fictional. You do not need a separate AI account to finish. For the optional real chat, use only made-up information.</p>`);
+}
+
+$('#privacy').onclick = () => popup('Your privacy', `
+  <p>Choose a nickname, not an email, PAN or client name. The course stores your username, a salted password hash, sign-in records and completed step count in Azure in India.</p>
+  <p>Practice text and answer choices are not sent to our server. Only the step number is sent when you finish a task. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
+  <p>GitHub Pages and Azure may process connection information. Your phone’s voice features and external sites such as ChatGPT have their own privacy settings. Never practise with confidential information.</p>`);
+
+$('#sources').onclick = () => popup('Course notes & sources', `
+  <p>Reviewed 24 December 2026. Independent practice material, not an ICAI programme, CPE credit or tax advice. Product screens and rules can change.</p>
+  <h3>Professional practice</h3>
+  <p>The ICAI Code of Ethics, 13th edition, generally applies from 1 April 2026. See Volume II, especially sections 110–114 and 120, for integrity, objectivity, competence and due care, confidentiality and professional judgement. Our fictional-data rule is a practice safeguard, not a quotation from the Code.</p>
+  <p>${link('https://ethics.icai.org/notice/revised-code-of-ethics-13th-edition-2026', 'ICAI: Code and effective dates')}</p>
+  <p>${link('https://cajournal.icai.org/article-details/ethics-in-the-age-of-intelligent-technology-indias-leadership-and-a-global-public-interest-imperative', 'ICAI journal: technology and ethics')}</p>
+  <p>${link('https://taxinformation.cbic.gov.in/', 'CBIC: official GST notifications')}</p>
+  <h3>Using chat and voice</h3>
+  <p>${link('https://help.openai.com/en/articles/12677804-what-is-chatgpt-faq', 'OpenAI: starting a chat')}</p>
+  <p>${link('https://help.openai.com/en/articles/8313428-does-chatgpt-tell-the-truth', 'OpenAI: checking answers')}</p>
+  <p>${link('https://support.google.com/gboard/answer/2781851?hl=en', 'Google: voice typing')}</p>
+  <p>${link('https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/ios', 'Apple: dictation')}</p>`);
+
+function account() {
+  popup('Your account', `<p>Signed in as <strong>${learner.name}</strong></p>
+    <p>${learner.completed} of ${total} steps saved. Use the same username and password on your other device.</p>
+    <button class="secondary wide" id="out">Sign out</button><p id="logout-error" role="alert"></p>`);
+  $('#out').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Signing out…';
+    try {
+      await request('logout');
+      signOut();
+    } catch (error) {
+      if (error.status === 401) return signOut();
+      button.disabled = false;
+      button.textContent = 'Try sign out again';
+      $('#logout-error').textContent = error.message;
+    }
+  };
+}
+
+function signOut(message = '') {
+  token = null;
+  learner = null;
+  setPref('access', null);
+  history.replaceState(null, '');
+  auth(false, message);
+}
+
+function auth(create, message = '') {
+  const action = create ? 'Create account' : 'Sign in';
+  page(`<div class="welcome wrap">
+    <section class="intro">
+      <div class="headline">
+        <p class="eyebrow">For chartered accountants</p>
+        <h1>Learn AI, <br><em>step by step.</em></h1>
+        <p class="lead">From your first question to checking a ledger, in 12 short, hands-on lessons.</p>
+      </div>${art}
+    </section>
+    <section class="paper signup" aria-labelledby="entry">
+      <h2 id="entry">${create ? 'Create your account' : 'Welcome back'}</h2>
+      <div class="switch">${create ? 'Already registered?' : 'New here?'} <button id="switch">${create ? 'Sign in' : 'Create account'}</button></div>
+      <form id="login" novalidate>
+        <label for="name">Username</label>
+        <input id="name" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" placeholder="${create ? 'Choose a name, no spaces' : 'Enter your username'}" required>
+        <label for="password">Password</label>
+        <div class="pass"><input id="password" name="password" type="password" autocomplete="${create ? 'new' : 'current'}-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="128" placeholder="${create ? 'At least 10 characters' : 'Enter your password'}" required>
+          <button type="button" id="show" aria-label="Show password">Show</button></div>
+        ${create ? '<small>Keep your password safe. There’s no email reset.</small>' : ''}
+        <p role="alert" id="error"></p>
+        <button class="primary wide" id="submit">${action} ${icon('right')}</button>
+      </form>
+      <p class="save-info">${icon('tick')} Progress saves across devices</p>
+    </section>
+  </div>`);
+  $('#error').textContent = message;
+  $('#switch').onclick = () => auth(!create);
+  $('#show').onclick = event => {
+    const hide = $('#password').type === 'text';
+    $('#password').type = hide ? 'password' : 'text';
+    event.target.textContent = hide ? 'Show' : 'Hide';
+    event.target.setAttribute('aria-label', event.target.textContent + ' password');
+  };
+  $('#login').onsubmit = async event => {
+    event.preventDefault();
+    if (pending) return;
+    const name = $('#name').value.trim();
+    const password = $('#password').value;
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(name)) {
+      $('#error').textContent = 'Use 3 to 24 letters, numbers or underscores for your username. No spaces.';
+      return $('#name').focus();
+    }
+    if (password.trim().length < 10) {
+      $('#error').textContent = 'Use at least 10 characters for your password. Try three unrelated words.';
+      return $('#password').focus();
+    }
+    pending = true;
+    $('#error').textContent = '';
+    $('#switch').disabled = $('#submit').disabled = true;
+    $('#submit').textContent = create ? 'Creating account…' : 'Signing in…';
+    try {
+      learner = await request(create ? 'register' : 'login', { name, password });
+      token = learner.token;
+      setPref('access', token);
+      setPref('returning', 'yes');
+      home();
+    } catch (error) {
+      $('#error').textContent = error.message;
+      $('#switch').disabled = $('#submit').disabled = false;
+      $('#submit').textContent = action;
+    } finally { pending = false; }
+  };
+}
+
+const badge = name => `<span class="badge">${icon(name)}</span>`;
+function home() {
+  history.replaceState({ home: true }, '');
+  const count = learner.completed;
+  const n = Math.floor(count / stepsPerLesson);
+  const finished = count === total;
+  const headline = finished ? 'Course complete!' : lessons[n].name;
+  const cta = finished ? 'Open my prompt book' : count ? 'Continue learning' : 'Start lesson 1';
+  page(`<section class="dashboard wrap">
+    <div class="hero">
+      <div><p class="eyebrow">${finished ? 'All 12 lessons complete' : `Lesson ${n + 1} of ${lessons.length} · Step ${count % 4 + 1} of 4`}</p>
+        <h1>${headline}</h1>
+        <p>${finished ? 'You can now practise with a real assistant or revisit any lesson.' : count ? 'Your progress is saved. Take the next step when you’re ready.' : 'Start with a single tap. No typing needed for this lesson.'}</p>
+        <button class="primary" id="resume">${cta} ${icon('right')}</button>
+      </div>${art}
+    </div>
+    <div class="row progress-title"><h2>Your progress</h2><strong>${n} of 12 lessons</strong></div>
+    <progress aria-label="Course progress" max="${total}" value="${count}"></progress>
+    <div class="row status-line"><span>${icon('tick')} ${count} of ${total} steps saved</span>
+      <button id="guide">${icon('book')} Prompt book</button></div>
+    <div class="modules">${parts.map((part, p) => `<section><h3>${part}</h3><div class="paper module">
+      ${lessons.slice(p * 3, p * 3 + 3).map((lesson, i) => {
+        const j = p * 3 + i;
+        const status = j < n ? 'done' : j === n ? 'current' : 'later';
+        return `<button class="lesson ${status}" data-lesson="${j}" ${j > n ? 'disabled' : ''}>${badge(lesson.icon)}
+          <span>${j + 1}. ${lesson.name}<small>${j < n ? 'Complete · Review' : j === n ? 'Up next · ' + lesson.time + ' min' : lesson.time + ' min · After lesson ' + j}</small></span>
+          ${icon(j < n ? 'tick' : j === n ? 'next' : 'lock')}</button>`;
+      }).join('')}</div></section>`).join('')}</div>
+  </section>`);
+  $('#resume').onclick = finished ? guide : () => openStep(learner.completed);
+  $('#guide').onclick = guide;
+  document.querySelectorAll('[data-lesson]').forEach(btn => {
+    const i = Number(btn.dataset.lesson);
+    btn.onclick = () => openStep(i === n ? count : i * 4);
+  });
+}
+
+function copyButton() {
+  return `<button class="copy secondary">${icon('copy')} Copy message</button><small role="status"></small>`;
+}
+function wireCopy(container) {
+  container.querySelectorAll('.copy').forEach(button => {
+    button.onclick = async () => {
+      const text = button.previousElementSibling.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.innerHTML = `${icon('tick')} Copied`;
+        button.nextElementSibling.textContent = 'Touch and hold the message box in your chat, then tap Paste.';
+      } catch {
+        button.nextElementSibling.textContent = 'Copy is unavailable. Type the message or use your keyboard microphone instead.';
+      }
+    };
+  });
+}
+
+function guide() {
+  popup('Your prompt book', `<p>Tap a task, then copy the message. Replace words in [brackets] before sending. Use only made-up or public information.</p>
+    ${recipes.map(([label, text]) => `<details><summary>${label}</summary><p>${text}</p>${copyButton()}</details>`).join('')}
+    <p>${link('https://chatgpt.com/', 'Open ChatGPT')}</p>
+    <p><strong>Before using a reply:</strong> check the original, recalculate figures and review anything you send.</p>`);
+  wireCopy(modal);
+}
+
+function exercise(s) {
+  const sample = s.sample ? `<div class="sample"><strong>${s.sample[0]}</strong><p>${s.sample[1]}</p></div>` : '';
+  if (s.kind === 'send' || s.kind === 'type') {
+    return `<div class="practice"><div class="tag">${icon('chat')} Practice chat · Sample replies</div>
+      ${s.kind === 'type' ? `<label for="typing">Your message</label><input id="typing" autocomplete="off" maxlength="40" placeholder="Type tea here"><button id="fill">Use the example</button>` : `<div class="bubble">${s.prompt}</div>`}
+      <button class="primary" id="send">Send ${icon('right')}</button></div>`;
+  }
+  if (s.kind === 'live') {
+    return `<div class="sample"><strong>Message to try</strong><p>${s.prompt}</p>${copyButton()}</div>
+      <ol class="instructions"><li>Tap ${link('https://chatgpt.com/', 'Open ChatGPT')}. It opens a separate page.</li>
+      <li>Tap the message box. Type the message, or touch and hold, then tap <b>Paste</b>. Tap the send arrow.</li>
+      <li>Read the reply. Close the chat page or reopen this course, then tap below.</li></ol>
+      <button class="primary wide" id="tried">I tried it ${icon('tick')}</button>
+      <button class="secondary wide" id="sample">Practise here instead</button>`;
+  }
+  if (s.kind === 'build') {
+    return s.rows.map(([label, ...items], i) => `<fieldset><legend>${i + 1}. ${label}</legend>
+      ${items.map(text => `<label class="option"><input type="radio" name="row${i}"><span>${text}</span></label>`).join('')}</fieldset>`).join('') +
+      `<div class="sample"><strong>Your prompt</strong><p id="built" aria-live="polite">Choose an option above.</p>${copyButton()}</div><button id="check" class="primary wide">Finish my prompt ${icon('right')}</button>`;
+  }
+  const multi = s.kind === 'pick';
+  return `${sample}<fieldset><legend>${multi ? 'Select all that apply' : 'Tap one answer'}</legend>
+    ${s.choices.map((text, i) => multi
+      ? `<label class="option"><input type="checkbox" value="${i}"><span>${text}</span></label>`
+      : `<button class="option" data-answer="${i}"><span>${text}</span>${icon('next')}</button>`).join('')}</fieldset>
+    ${multi ? '<button id="check" class="primary wide">Check my answer</button>' : ''}`;
+}
+
+function listen() {
+  if (reading) return stopReading();
+  const text = [...main.querySelectorAll('h1,.question p,.bubble,.question label,.question legend,button.option span,.sample strong,li,#feedback p')];
+  const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.innerText))].join('. '));
+  reading = speech;
+  speech.lang = 'en-IN';
+  speech.rate = 0.9;
+  $('#listen').textContent = 'Stop reading';
+  speech.onend = () => { if (reading === speech) stopReading(); };
+  speech.onerror = () => {
+    if (reading !== speech) return;
+    stopReading();
+    $('#audio-note').textContent = 'Audio is unavailable on this device. You can use A+ for larger text.';
+  };
+  speechSynthesis.speak(speech);
+}
+
+function openStep(index) {
+  if (index >= total || index > learner.completed) return home();
+  if (history.state?.home) history.pushState({ lesson: true }, '');
+  const lesson = lessons[Math.floor(index / 4)];
+  const pos = index % 4;
+  const s = lesson.steps[pos];
+  const review = index < learner.completed;
+  page(`<div class="study wrap">
+    <div class="row top"><button id="back">${icon('left')} Lessons</button>
+    ${'speechSynthesis' in window ? `<button id="listen">${icon('sound')} Listen</button>` : ''}</div>
+    <small role="status" id="audio-note"></small>
+    <div class="row step-cap"><span>${review ? 'Review' : 'Lesson'} ${Math.floor(index / 4) + 1} of 12</span><span>Step ${pos + 1} of 4</span></div>
+    <div class="progress-dots" aria-hidden="true">${lesson.steps.map((_, i) => `<i class="${i < pos ? 'done' : i === pos ? 'now' : ''}"></i>`).join('')}</div>
+    <section class="paper task">
+      <p class="topic">${icon(lesson.icon)} ${lesson.name}</p>
+      <h1>${s.title}</h1>
+      <div class="question"><p>${s.intro}</p><div id="exercise">${exercise(s)}</div></div>
+      <div id="feedback" role="status"></div>
+      <div id="save" aria-live="polite"></div>
+      <div id="next"></div>
+    </section>
+    ${pos ? `<button id="previous">${icon('left')} Previous step</button>` : ''}
+  </div>`);
+  const screen = view;
+  let solved = false;
+  $('#back').onclick = home;
+  if ($('#listen')) $('#listen').onclick = listen;
+  if ($('#previous')) $('#previous').onclick = () => openStep(index - 1);
+  const reveal = node => {
+    if (node.getBoundingClientRect().bottom > window.innerHeight - 18) node.scrollIntoView({ block: 'end' });
+  };
+  function hint(text) {
+    stopReading();
+    $('#feedback').innerHTML = `<div class="hint"><strong>Try again</strong><p>${text}</p></div>`;
+    reveal($('#feedback'));
+  }
+  async function finish(reply = '') {
+    if (solved) return;
+    solved = true;
+    stopReading();
+    $('#exercise').querySelectorAll('button:not(.copy),input').forEach(el => { el.disabled = true; });
+    $('#feedback').innerHTML = `${reply ? `<div class="reply"><strong>${icon('star')} Sample reply</strong><p>${reply}</p></div>` : ''}
+      <div class="good"><strong>${icon('tick')} ${s.kind === 'choice' || s.kind === 'pick' ? 'That’s right' : 'Well done'}</strong><p>${s.good}</p></div>`;
+    await save();
+  }
+  async function save() {
+    const status = $('#save');
+    if (!review && learner.completed <= index) {
+      const currentUser = learner;
+      status.textContent = 'Saving your step…';
+      reveal(status);
+      try {
+        const updated = await request('progress', { step: index + 1 });
+        if (currentUser !== learner) return;
+        learner.completed = Math.max(learner.completed, updated.completed);
+        if (screen !== view) {
+          if ($('#resume')) home();
+          return;
+        }
+      } catch (error) {
+        if (screen !== view) return;
+        if (error.status === 401) return signOut(error.message);
+        status.innerHTML = '<p role="alert"></p><button class="primary wide" id="retry">Try saving again</button>';
+        status.querySelector('p').textContent = 'Save not confirmed. ' + error.message;
+        $('#retry').onclick = save;
+        return reveal(status);
+      }
+    }
+    status.innerHTML = `${icon('tick')} ${review ? 'Already saved' : 'Saved'} · ${learner.completed} of ${total} steps`;
+    $('#next').innerHTML = `<button class="primary wide">${pos < 3 ? 'Next step' : 'Finish lesson'} ${icon('right')}</button>`;
+    $('#next button').onclick = () => pos < 3 ? openStep(index + 1) : milestone(index, review);
+    reveal($('#next'));
+  }
+  wireCopy(main);
+  if (s.kind === 'choice') {
+    main.querySelectorAll('[data-answer]').forEach(button => {
+      button.onclick = () => {
+        main.querySelectorAll('.option').forEach(b => b.classList.remove('wrong'));
+        if (Number(button.dataset.answer) !== s.answer) {
+          button.classList.add('wrong');
+          return hint(s.hint);
+        }
+        button.classList.add('correct');
+        finish();
+      };
+    });
+  } else if (s.kind === 'pick') {
+    $('#check').onclick = () => {
+      const selected = [...main.querySelectorAll('input:checked')].map(el => Number(el.value));
+      if (selected.length === s.right.length && s.right.every(i => selected.includes(i))) finish();
+      else hint(s.hint);
+    };
+  } else if (s.kind === 'build') {
+    const selected = () => [...main.querySelectorAll('input:checked')];
+    $('.copy').hidden = true;
+    $('#exercise').onchange = () => {
+      $('#built').textContent = selected().map(el => el.nextElementSibling.innerText).join(' ');
+      $('.copy').hidden = selected().length !== s.rows.length;
+      $('#feedback').replaceChildren();
+    };
+    $('#check').onclick = () => {
+      if (selected().length === s.rows.length) finish();
+      else hint('Choose one option under each heading to complete your message.');
+    };
+  } else if (s.kind === 'live') {
+    $('#tried').onclick = () => finish();
+    $('#sample').onclick = () => finish(s.reply);
+  } else {
+    if ($('#fill')) $('#fill').onclick = () => { $('#typing').value = s.prompt; };
+    $('#send').onclick = () => {
+      if (s.kind === 'type' && !/^tea[.!?]?$/i.test($('#typing').value.trim())) {
+        return hint('For this practice, enter just the word “tea”, or tap Use the example.');
+      }
+      finish(s.reply);
+    };
+  }
+}
+
+function milestone(index, review) {
+  const number = (index + 1) / 4;
+  const final = number === lessons.length;
+  page(`<div class="study wrap"><section class="paper milestone">
+    ${badge('award')}<p class="eyebrow">${review ? 'Review complete' : `Lesson ${number} of 12 complete`}</p>
+    <h1>${final ? 'You’ve completed the course!' : lessons[number - 1].name}</h1>
+    <p>${lessons[number - 1].skill}</p>
+    <progress max="${total}" value="${learner.completed}" aria-label="Overall progress"></progress>
+    <p class="saved">${icon('tick')} ${learner.completed} of ${total} steps saved</p>
+    ${final ? '<p>Keep your prompt book handy. Try one everyday task, then check the result yourself.</p>' : `<p>Up next: <strong>${lessons[number].name}</strong></p>`}
+    <button class="primary wide" id="more">${final ? 'Open my prompt book' : `Start lesson ${number + 1}`} ${icon('right')}</button>
+    <button id="back">Back to lessons</button>
+  </section></div>`);
+  $('#back').onclick = home;
+  $('#more').onclick = final ? guide : () => openStep(index + 1);
+}
+
+async function restore() {
+  if (!token) return auth(!getPref('returning'));
+  page('<p class="centre" role="status">Finding your saved step…</p>');
+  try {
+    learner = await request('me');
+    home();
+  } catch (error) {
+    if (error.status === 401) return signOut(error.message);
+    page('<section class="centre"><p role="alert"></p><button class="primary" id="retry">Try again</button></section>');
+    $('main p').textContent = error.message;
+    $('#retry').onclick = restore;
+  }
+}
+
+async function refreshHome() {
+  if (!learner || !$('#resume')) return;
+  const screen = view;
+  try {
+    const latest = await request('me');
+    if (screen === view && latest.completed > learner.completed) {
+      learner.completed = latest.completed;
+      home();
+    }
+  } catch (error) {
+    if (screen !== view) return;
+    if (error.status === 401) return signOut(error.message);
+    $('.status-line span').textContent = 'Unable to refresh. Check your connection and reopen the course.';
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshHome();
+  else stopReading();
+});
+window.addEventListener('popstate', () => { if (learner) home(); });
+window.addEventListener('pageshow', event => { if (event.persisted && !$('#exercise')) restore(); });
+window.addEventListener('storage', event => { if (event.key === key + 'access') location.reload(); });
+restore();
