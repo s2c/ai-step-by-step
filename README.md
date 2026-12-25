@@ -4,7 +4,9 @@
 
 Twelve lessons contain four steps each. Start by planning the next hour and revising the plan with live AI. Practise voice typing, learning a phone skill, generating ideas, comparing offers, writing a WhatsApp reply, reading a notice or photo, planning an outing, setting alerts, checking Excel formulas, scheduling a weekly update and creating a personal shortcut. Each lesson ends with an editable prompt.
 
-Practice calculators run locally. **AI coach** opens a live GPT-5.5 conversation. Try “Plan a simple dinner with rice and tomatoes” and then “Change that for four people.” **Improve my prompt** gives feedback on the learner’s own wording. Nothing is sent to the model until the learner asks.
+Practice prompts and follow-ups start blank. The learner types or dictates their own words. Notes, task lists and time limits are references, not instructions automatically added to the message. **Need a hint?** reveals optional guidance without filling the box. The prompt book and saved shortcuts remain reusable examples.
+
+Practice calculators run locally. **AI coach** opens a live GPT-5.5 conversation. **Improve my prompt** gives feedback on the learner’s own wording. Nothing is sent to the model until the learner asks.
 
 **My shortcuts** saves up to 12 sets of reusable instructions and pause rules per account. On each run, provide fresh non-private details and choose to organise only, draft for review, or complete routine work and flag exceptions. The result separates work from decisions. A learner can add a decision and run again. Only the shortcut definition and preferred timing sync, never the input, result or decision. To repeat it, create and confirm the schedule separately in ChatGPT. Editing or removing a shortcut does not change an external schedule.
 

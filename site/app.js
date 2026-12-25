@@ -148,7 +148,6 @@ function openCoach(lesson, draft) {
     coachSession = { lesson, input: draft || '' };
   }
   const session = coachSession;
-  const example = lesson === 1 ? 'How can I fit errands and a walk into an hour?' : 'What would you like help with today?';
   popup('AI coach', `
     <p class="coach-topic">${icon('star')} Live · GPT-5.5 · Azure OpenAI</p>
     <p class="coach-context">${lessons[lesson - 1].name}</p>
@@ -181,7 +180,7 @@ function openCoach(lesson, draft) {
       copy.nextElementSibling.textContent = '';
     }
     $('#ask-label').textContent = previous ? 'Ask a follow-up' : 'Ask in your own words';
-    input.placeholder = previous ? 'What would you change or check?' : example;
+    input.placeholder = previous ? 'Type or speak a follow-up' : 'Type or speak a question';
     input.value = session.input;
     input.readOnly = !!session.busy;
     submit.disabled = $('#fresh').disabled = !!session.busy;
@@ -238,7 +237,7 @@ function help() {
        <p>Keep your details safe. There is no email or password reset. Never reuse your banking password.</p>`}
     <p>Tap <b>AI coach</b> for a hint or ask a question in your own words. Try <b>Improve my prompt</b> to get feedback. A follow-up uses the last question and reply, not your full history.</p>
     <p>ChatGPT and Google Alerts use their own accounts. Live web research and scheduling happen there, not in the coach.</p>
-    <p>Tap <b>Copy message</b>, open the named tool, touch and hold its message box, then tap <b>Paste</b>. Return here with your browser tabs or recent apps.</p>
+    <p>Type or dictate your request first. Tap <b>Need a hint?</b> if you get stuck. Hints never fill the box. To try another app, tap <b>Copy message</b>, open the tool, touch and hold its message box, then tap <b>Paste</b>.</p>
     <p>For things you do often, open <b>My shortcuts</b> from Lessons. Save the instructions once, then give AI a fresh list each time. You decide when it should ask for your input.</p>
     <p>Use non-private examples. AI requests go to Azure OpenAI. The course saves your progress separately from practice text.</p>`);
 }
@@ -470,11 +469,18 @@ const observations = {
   frequency: ['How often is it set to run?', 'Read the frequency in Google Alerts']
 };
 
-const coaching = {
-  compare: ['What should AI compare?', 'Ask for the total cost and who can deliver in time.'],
-  research: ['Where and when?', 'For example, the Red Fort in Delhi next Saturday.', 'I would like to visit: '],
-  excel: ['What rule should the formula use?', 'Ask it to show “Call” only after 30 days and only for a positive balance.'],
-  preview: ['What do you want in your weekly update?', 'Try cricket, local events, travel offers or GST news.', 'Give priority to: ']
+const referenceFields = {
+  install: ['meeting', 'agenda'], explain: ['subject', 'explain'], idea: ['ideas'], trial: ['idea'],
+  opening: ['reminder', 'request'], briefAction: ['research', 'source'], alert: ['topic'],
+  preview: ['topic'], schedule: ['preview'], manage: ['schedule']
+};
+
+const practiceHints = {
+  compare: 'Ask for a table showing the cost of all 20 chairs, delivery included. Ask which supplier can meet your deadline.',
+  research: 'Name the place and date. Ask for current opening times, ticket prices and a link to the official visitor page.',
+  excel: 'Name the input cells, say what should appear in the result cell and ask for two test cases.',
+  preview: 'Include a topic, how recent the news should be, a source link and the length you want.',
+  notice: 'Ask AI for the exact date. Ask it to say if the notice leaves that out.'
 };
 
 function manualBrief(mode) {
@@ -494,14 +500,15 @@ function exercise(s, lessonNumber) {
   if (s.kind === 'live') {
     const [tool, url] = s.tool;
     const observation = observations[s.help];
-    const coach = coaching[s.help];
+    const facts = ['compare', 'notice', 'excel'].includes(s.help);
     const inCourse = [3, 4, 5, 6, 7, 10].includes(lessonNumber) && s.help !== 'photo';
     return `<div class="tag">${icon('open')} ${inCourse ? 'Real task · AI coach or ChatGPT' : `Real task · ${tool}`}</div>
       ${s.help === 'photo' ? `<div class="sample notice"><p>${noticeText}</p>${copyButton('Copy notice text')}</div>` : ''}
-      ${coach ? `<label for="instruction">${coach[0]}</label><small>${coach[1]}</small>
-        <textarea id="instruction" rows="2" maxlength="350" placeholder="Type or dictate your instruction"></textarea>` : ''}
-      ${s.prompt ? `<div class="sample"><label for="live-text">${s.tool === alerts ? 'Topic to follow' : 'Your message · Edit as you like'}</label>
-        <textarea id="live-text" rows="4" maxlength="1200"></textarea>${copyButton()}</div>` : ''}
+      <div class="sample" id="reference" hidden><strong>${facts ? 'Practice facts' : 'Your earlier notes'}</strong><p id="reference-text"></p>
+        ${facts ? copyButton('Copy facts') + '<small>Paste these facts into your message and add your own question.</small>' : ''}</div>
+      ${s.prompt ? `<label for="live-text">${s.tool === alerts ? 'Your search words' : 'Your message in your own words'}</label>
+        <textarea id="live-text" rows="4" maxlength="1200" placeholder="Type or use the keyboard microphone"></textarea>${copyButton()}
+        <details><summary>Need a hint?</summary><p id="live-hint"></p></details>` : ''}
       ${inCourse ? `<button class="primary wide" id="run-here">${icon('star')} Try my message here</button>
         <p class="example">${s.instructions.at(-1)}</p><details><summary>Use ChatGPT instead</summary>` : ''}
       <a class="launch" href="${url}" target="_blank" rel="noopener noreferrer">Open ${tool} ${icon('open')}</a>
@@ -515,10 +522,9 @@ function exercise(s, lessonNumber) {
   }
   if (s.kind === 'write') {
     return `<label for="entry-text">${s.label}</label><input id="entry-text" maxlength="180" placeholder="Type or use your keyboard mic" autocomplete="off">
-      <small class="example">For example: ${s.example}</small>
-      <div class="sample"><strong>Your working draft</strong><p id="built">Your words will appear here.</p>${copyButton()}
-        <button class="secondary wide" id="improve" hidden>${icon('star')} Improve my prompt</button></div>
-      <button id="check" class="primary wide">Use my draft ${icon('right')}</button>`;
+      <details><summary>Need a hint?</summary><p>For example: ${s.example}</p><p id="built"></p></details>
+      <button id="check" class="primary wide">Use my words ${icon('right')}</button>
+      <button class="secondary wide" id="improve" hidden>${icon('star')} Improve my prompt</button>`;
   }
   if (s.kind === 'repair') {
     return `<div class="sample"><strong>Original information</strong><p>${s.source}</p></div>
@@ -546,7 +552,7 @@ function exercise(s, lessonNumber) {
 
 function listen() {
   if (reading) return stopReading();
-  const text = [...main.querySelectorAll('h1,.question p,.question label,.day-tasks button,.phrases button,.sample strong,#live-text,li,#feedback p')];
+  const text = [...main.querySelectorAll('h1,.question p,.question label,.day-tasks button,.phrases button,.sample strong,#live-text,#day-question,li,#feedback p')].filter(node => node.getClientRects().length);
   const speech = new SpeechSynthesisUtterance([...new Set(text.map(node => node.value || node.innerText))].join('. '));
   reading = speech;
   speech.lang = 'en-IN';
@@ -592,7 +598,7 @@ function openStep(index) {
   $('#back').onclick = home;
   $('#coach').onclick = () => openCoach(lessonNumber);
   if ($('#improve')) $('#improve').onclick = () => openCoach(lessonNumber,
-    `Help me improve this prompt. Give one specific suggestion, then show a better version without adding facts:\n${$('#built').textContent}`);
+    `Help me improve this prompt. Give one specific suggestion, then show a better version without adding facts:\n${$('#entry-text').value.trim()}`);
   if ($('#run-here')) $('#run-here').onclick = () => openCoach(lessonNumber, $('#live-text').value.trim());
   if ($('#listen')) $('#listen').onclick = listen;
   if ($('#previous')) $('#previous').onclick = () => openStep(index - 1);
@@ -649,8 +655,8 @@ function openStep(index) {
     wireDay(s.kind, finish, hint);
   } else if (s.kind === 'routine') {
     routineEditor($('#routine'), {
-      title: 'My daily shortcut', job: notes.job || 'Plan two dinners using what is in the fridge',
-      pause: notes.pause || 'Ask me before buying missing ingredients.', mode: 'draft', cadence: 'manual'
+      title: 'My daily shortcut', job: notes.job || '',
+      pause: notes.pause || '', mode: 'draft', cadence: 'manual'
     }, finish);
   } else if (s.kind === 'lab') {
     const range = $('#range');
@@ -685,20 +691,16 @@ function openStep(index) {
     };
   } else if (s.kind === 'write') {
     const field = $('#entry-text');
-    $('.copy').hidden = true;
     const update = () => {
       const value = field.value.trim();
-      $('#built').textContent = value ? s.compose(value, notes) : 'Your words will appear here.';
-      $('.copy').hidden = !value;
+      $('#built').textContent = value ? `One way to phrase it: ${s.compose(value, notes)}` : '';
       $('#improve').hidden = !value;
-      $('.copy').innerHTML = `${icon('copy')} Copy message`;
-      $('.copy').nextElementSibling.textContent = '';
       $('#feedback').replaceChildren();
     };
     field.oninput = update;
     $('#check').onclick = () => {
-      if (!field.value.trim()) return hint('Type a few words or tap the microphone on your keyboard. The example can help you start.');
-      if (s.carry) notes[s.carry] = $('#built').textContent;
+      if (!field.value.trim()) return hint('Type or speak a few words. Tap “Need a hint?” if you’re stuck.');
+      if (s.carry) notes[s.carry] = field.value.trim();
       finish();
     };
   } else if (s.kind === 'trim') {
@@ -721,32 +723,29 @@ function openStep(index) {
     };
   } else if (s.kind === 'live') {
     const draft = $('#live-text');
-    const instruction = $('#instruction');
+    const references = (referenceFields[s.help] || []).map(k => notes[k]).filter(Boolean);
+    if (s.help === 'notice') references.push(noticeText);
+    if (s.help === 'compare' || s.help === 'excel') references.push(s.prompt);
+    if (references.length) {
+      $('#reference-text').textContent = references.join('\n');
+      $('#reference').hidden = false;
+    }
     if (draft) {
-      const base = typeof s.prompt === 'function' ? s.prompt(notes) : s.prompt;
+      const example = typeof s.prompt === 'function' ? s.prompt({}) : s.prompt;
+      $('#live-hint').textContent = practiceHints[s.help] || `For example: ${example}`;
       const update = () => {
         const copy = draft.nextElementSibling;
-        copy.disabled = !draft.value.trim() || !!(instruction && !instruction.value.trim());
+        copy.disabled = !draft.value.trim();
         if ($('#run-here')) $('#run-here').disabled = copy.disabled;
         copy.innerHTML = `${icon('copy')} Copy message`;
         copy.nextElementSibling.textContent = '';
-        draft.style.height = 'auto';
-        draft.style.height = `${draft.scrollHeight + 5}px`;
+        $('#feedback').replaceChildren();
       };
-      draft.value = base;
       draft.oninput = update;
-      if (instruction) {
-        instruction.oninput = () => {
-          const value = instruction.value.trim();
-          draft.value = value ? `${base}\n${coaching[s.help][2] || ''}${value}` : base;
-          update();
-        };
-      }
       update();
     }
     if ($('#manual')) $('#manual').onclick = () => { notes.manualBrief = true; openStep(index); };
     $('#tried').onclick = () => {
-      if (instruction && !instruction.value.trim()) return hint('Add your own instruction above before trying it in the tool.');
       if (draft && !draft.value.trim()) return hint('Your message is empty. Add your request first.');
       if (s.help === 'preview') notes.preview = draft.value;
       const field = $('#observed');

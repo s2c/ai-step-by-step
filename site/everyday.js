@@ -5,26 +5,31 @@ function dailyActivity(kind) {
     return `<div class="day-tasks">${dayTasks.map(text => `<button aria-pressed="false">${text}</button>`).join('')}</div>
       <label for="own-task">Or add your own</label>
       <div class="row"><input id="own-task" maxlength="70" placeholder="One short task"><button class="secondary" id="add-task">Add</button></div>
-      <div class="sample"><strong>Your request</strong><p id="day-text" aria-live="polite"></p></div>
+      <div class="sample"><strong>Your list</strong><p id="day-text" aria-live="polite"></p></div>
       <button id="check" class="primary wide">Use my list ${icon('right')}</button>`;
   }
   if (kind === 'keep') {
-    return `<label for="my-note">${notes.revised ? 'Your plan' : 'Example plan · Change it to suit you'}</label>
+    return `<label for="my-note">${notes.revised ? 'Your plan' : 'Write down the plan you want to keep'}</label>
       <textarea id="my-note" rows="7" maxlength="1800"></textarea>${copyButton('Copy my plan')}
       <label for="first-action">What will you do first?</label>
       <input id="first-action" placeholder="Type or use the keyboard mic" maxlength="120">
       <button class="primary wide spaced" id="check">Finish my plan</button>`;
   }
   const revise = kind === 'revise';
-  return `${revise ? `<details><summary>${notes.plan ? 'See your first plan' : 'See the example plan'}</summary><p class="pre" id="original"></p></details>` : ''}
+  return `${revise && notes.plan ? '<details><summary>See your first plan</summary><p class="pre" id="original"></p></details>' : ''}
+    ${notes.tasks ? '<div class="sample"><strong>Your list</strong><p id="task-list"></p></div>' : ''}
     <label for="minutes">Time available: <output id="duration" for="minutes"></output></label>
     <div class="row slider"><button id="less" aria-label="15 minutes less">−</button>
     <input type="range" id="minutes" min="15" max="180" step="15" value="60">
     <button id="more-time" aria-label="15 minutes more">+</button></div>
-    ${revise ? '<label for="change">Any other change? (optional)</label><input id="change" maxlength="160" placeholder="For example, it’s raining">' : ''}
-    <div class="sample"><strong>${revise ? 'Your follow-up' : notes.tasks ? 'Your request' : 'Example request · Use Previous step to change it'}</strong><p id="day-text"></p></div>
-    <small>Live AI · This request goes to Azure OpenAI. Leave out private details.</small>
-    <button id="make-plan" class="primary wide spaced">${icon('star')} ${revise ? 'Adjust my plan' : 'Make my plan'}</button>
+    <label for="day-question">${revise ? 'Your follow-up' : 'Your message to AI'}</label>
+    <textarea id="day-question" rows="4" maxlength="1200" placeholder="Type or use the keyboard microphone"></textarea>
+    <small>${revise && notes.plan ? 'AI can see your first exchange. Tell it what changed.' : 'Only your words are sent. Include the tasks and time in your message.'}</small>
+    <details><summary>Need a hint?</summary><p>${revise && notes.plan
+      ? 'Describe one new constraint. What should stay, and what could wait?'
+      : 'Tell AI how many minutes you have and what you want to do. Ask it to put the tasks in order.'}</p></details>
+    <button id="make-plan" class="primary wide spaced" disabled>${icon('star')} Ask AI</button>
+    <small class="example">Live AI · Your message goes to Azure OpenAI. Leave out private details.</small>
     <div id="plan-result" class="good" hidden><strong>${revise ? 'Revised plan' : 'AI’s suggestion'}</strong><p id="plan-text" aria-live="polite"></p></div>
     <div id="alternative" hidden><p role="alert"></p>
       <details><summary>Try it in ChatGPT instead</summary>
@@ -40,7 +45,7 @@ function wireDay(kind, finish, hint) {
     const chosen = () => [...list.querySelectorAll('[aria-pressed=true]')].map(b => b.textContent);
     const update = () => {
       const items = chosen();
-      $('#day-text').textContent = items.length ? `Help me plan: ${items.join(' · ')}` : 'Tap two tasks above to get started.';
+      $('#day-text').textContent = items.length ? items.join(' · ') : 'Tap two tasks above to get started.';
       $('#feedback').replaceChildren();
     };
     const bind = (button, selected) => {
@@ -83,7 +88,7 @@ function wireDay(kind, finish, hint) {
     return;
   }
   if (kind === 'keep') {
-    $('#my-note').value = notes.revised || 'Review invoices for 15 minutes.\nCall a friend for 10 minutes.\nKeep 5 minutes free. Buy vegetables later.';
+    $('#my-note').value = notes.revised || '';
     $('#check').onclick = () => {
       if (!$('#my-note').value.trim() || !$('#first-action').value.trim()) return hint('Keep a short plan and name the first thing you will do.');
       notes.revised = $('#my-note').value.trim();
@@ -92,10 +97,13 @@ function wireDay(kind, finish, hint) {
     return;
   }
   const revise = kind === 'revise';
-  const previous = notes.plan || { question: dayPrompt(exampleDay, 60), answer: '20 minutes for invoices, 25 minutes for vegetables, 10 minutes to call a friend. Keep 5 minutes spare.' };
+  const previous = revise ? notes.plan : undefined;
+  if (previous) $('#original').textContent = previous.answer;
+  if (notes.tasks) $('#task-list').textContent = notes.tasks.join(' · ');
+  const field = $('#day-question');
   const time = $('#minutes');
   const initial = notes.minutes || 60;
-  time.value = revise ? (initial === 15 ? 30 : initial - 15) : initial;
+  time.value = initial;
   const send = $('#make-plan');
   const screen = view;
   const update = () => {
@@ -103,14 +111,11 @@ function wireDay(kind, finish, hint) {
     $('#duration').textContent = `${minutes} minutes`;
     $('#less').disabled = minutes === 15;
     $('#more-time').disabled = minutes === 180;
-    $('#day-text').textContent = revise ? `Now I have ${minutes} minutes. ${$('#change').value.trim()} Revise the plan. What should wait?` : dayPrompt(notes.tasks || exampleDay, minutes);
+    send.disabled = !field.value.trim();
     $('#alternative').hidden = true;
     $('#feedback').replaceChildren();
   };
-  if (revise) {
-    $('#original').textContent = previous.answer;
-    $('#change').oninput = update;
-  }
+  field.oninput = update;
   time.oninput = update;
   $('#less').onclick = () => { time.stepDown(); update(); };
   $('#more-time').onclick = () => { time.stepUp(); update(); };
@@ -131,18 +136,16 @@ function wireDay(kind, finish, hint) {
   $('#use-outside').onclick = () => {
     const answer = $('#outside-plan').value.trim();
     if (!answer) return hint('Paste the plan first.');
-    accept($('#day-text').textContent, answer);
+    accept(field.value.trim(), answer);
   };
   send.onclick = async () => {
-    const question = $('#day-text').textContent;
-    if (revise && time.valueAsNumber === initial && !$('#change').value.trim()) {
-      return hint('Change the time or add one instruction so the new plan is different.');
-    }
+    const question = field.value.trim();
+    if (!question) return hint('Write or speak your message first.');
     const controls = [...$('#exercise').querySelectorAll('button,input,textarea')];
     controls.forEach(el => { el.disabled = true; });
     send.textContent = 'Planning…';
     try {
-      const response = await request('coach', { lesson: 1, question, previous: revise ? previous : undefined });
+      const response = await request('coach', { lesson: 1, question, previous });
       if (view === screen) accept(question, response.answer);
     } catch (error) {
       if (view !== screen) return;
@@ -152,14 +155,13 @@ function wireDay(kind, finish, hint) {
       send.textContent = 'Try again';
       $('#alternative').hidden = false;
       $('#alternative p').textContent = error.message;
-      $('#outside-text').textContent = revise ? `${previous.answer}\n${question}` : question;
+      $('#outside-text').textContent = previous ? `${previous.answer}\n${question}` : question;
     }
   };
 }
 
 const shortcutDefaults = {
-  title: 'Dinner ideas', job: 'Plan two simple dinners using the food I already have.',
-  pause: 'Ask before adding ingredients to my shopping list.', mode: 'exceptions', cadence: 'manual'
+  title: '', job: '', pause: '', mode: 'exceptions', cadence: 'manual'
 };
 
 function showShortcuts(items) {
@@ -169,7 +171,7 @@ function showShortcuts(items) {
     routineEditor($('#routine'), item);
     $('#routine').scrollIntoView({ block: 'start' });
   };
-  list.textContent = items.length ? '' : 'Start with dinner ideas, or replace the example with a task of your own.';
+  list.textContent = items.length ? '' : 'Choose a task you do often, such as planning dinner or sorting expenses.';
   for (const item of items) {
     const button = document.createElement('button');
     button.className = 'secondary wide';
