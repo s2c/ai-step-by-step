@@ -27,7 +27,7 @@ const cash = 'A shop starts Monday with ₹40,000. A customer will pay ₹25,000
 const lessons = [
   {
     name: 'Write a WhatsApp message', time: 3, icon: 'chat',
-    skill: 'You can turn a quick instruction into a client message and change its tone or language.',
+    skill: 'You can draft a client message and adjust its length and tone.',
     steps: [
       send('Ask for a first draft',
         'AI means artificial intelligence. A chat assistant can turn your instructions into a draft. Try this practice chat. Just tap Send.',
@@ -36,9 +36,9 @@ const lessons = [
         'Your instruction is called a prompt. Here you gave the task, the time and the tone.'),
       send('Ask for a small change',
         'Stay in the same conversation. You can ask for a change without repeating all the details.',
-        'Make it one line in Hindi. Keep both times.',
-        'नमस्ते, क्या आज हमारी कॉल दोपहर 3 बजे की जगह शाम 4 बजे हो सकती है?',
-        'That is a follow-up. Try “Make it warmer” or “Use simple English” in the same way.'),
+        'Make it shorter and friendlier. Keep both times.',
+        'Hi, could we move today’s call from 3 pm to 4 pm?',
+        'That is a follow-up. The wording changed, but the day and both times stayed the same.'),
       lab('Change the meeting time', 'Move the slider or tap + to try a later time. See how the draft changes. Choose 5, 6 or 7 pm.',
         'New time in the afternoon', [4, 7, 4, 1], callDraft, n => n > 4,
         'Tap + once to move the proposed call to 5 pm.',
@@ -303,7 +303,7 @@ const lessons = [
 ];
 
 const recipes = [
-  ['Move a client call', 'Draft a polite WhatsApp message asking to move our call from 3 pm to 4 pm today. Give me one short version in English and one in Hindi.'],
+  ['Move a client call', 'Draft a WhatsApp message asking to move our call from 3 pm to 4 pm today. Give me two short versions: one formal and one friendly. Keep both times in each.'],
   ['Prepare a meeting agenda', 'Give me three questions to ask a shop owner in a 15-minute meeting about late payments. Start with the most useful question.'],
   ['Explain working capital', 'Explain working capital to a first-time shop owner in three lines. Give a fictional example in rupees.'],
   ['Generate collection ideas', ideas],
