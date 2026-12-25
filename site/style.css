@@ -128,7 +128,26 @@ progress::-moz-progress-bar { background: var(--teal); border-radius: 12px; }
 .current .badge { color: white; background: var(--teal); }
 .later .badge { background: #f6f4ec; color: var(--muted); }
 .study { width: min(700px, 92%); margin-block: 1.05rem 2rem; }
-.top { margin-bottom: .8rem; }
+.top { margin-bottom: .8rem; flex-wrap: wrap; }
+#coach { color: var(--ink); padding-inline: .72rem; background: #ffedc5; }
+.coach-invite, #improve, #ask { margin-top: .85rem; }
+dialog:has(#ask) { padding-top: 0; }
+dialog:has(#ask) > .row:first-child {
+  position: sticky; top: 0; background: white; z-index: 1; padding-block: .65rem;
+  border-bottom: 1px solid var(--line);
+}
+dialog .coach-topic { color: var(--teal); font-weight: 650; font-size: .87rem; margin: .65rem 0 .2rem; }
+dialog .coach-context { margin: 0 0 1rem; color: var(--muted); font-size: .92rem; }
+#ask-label { font-weight: 650; }
+.my-question, .coach-answer { padding: .88rem 1rem; white-space: pre-wrap; }
+.my-question { margin-left: 8%; border-radius: 16px 16px 3px 16px; background: var(--mint); color: var(--ink); }
+.coach-answer { margin-top: .7rem; border-radius: 3px 16px 16px; background: #f7f5ed; }
+.case-check { margin-top: .75rem; padding: 0 .88rem; background: #fff5dd; border: 1px solid #efce8b; border-radius: 14px; }
+.case-check p { margin: 0; font-weight: 600; }
+.case-check small { margin: .4rem 0 .8rem; }
+#answer { margin: .3rem 0 0; scroll-margin-top: 6rem; }
+#fresh { margin: .2rem 0 .6rem; font-size: .9rem; }
+#ask-text { max-height: 40vh; }
 .step-cap { font-size: .92rem; flex-wrap: wrap; }
 .progress-dots { display: grid; grid-template-columns: repeat(4, 1fr); gap: .42rem; margin: .46rem 0 1.35rem; }
 .progress-dots i { height: 9px; border-radius: 10px; background: #dedfd3; }
@@ -252,7 +271,8 @@ dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
   .status-line { font-size: .82rem; }
   .lesson { padding: .85rem .7rem; gap: .65rem; }
   .study { margin-top: .32rem; }
-  .top { margin-bottom: .23rem; }
+  .top { margin-bottom: .23rem; font-size: .9rem; gap: .18rem; }
+  .top #coach { padding-inline: .42rem; }
   .progress-dots { margin-bottom: .85rem; }
   .task, .milestone { padding: 1.12rem; border-radius: 19px; }
   .task h1, .milestone h1 { font-size: 1.68rem; }
@@ -282,6 +302,7 @@ dialog, .milestone, .task, .switch { overflow-wrap: anywhere; }
   .status-line { gap: .1rem; }
 }
 @media (max-width: 360px) {
+  .top .icon { display: none; }
   header .row { flex-wrap: wrap; }
   .brand { font-size: 1.05rem; }
   .brand img { width: 1.5rem; }

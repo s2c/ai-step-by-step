@@ -2,6 +2,7 @@
 
 const { app } = require('@azure/functions');
 const { TableClient } = require('@azure/data-tables');
+const { coachMessages, askCoach } = require('./coach');
 const { randomBytes, createHash, scrypt, timingSafeEqual } = require('node:crypto');
 const derive = require('node:util').promisify(scrypt);
 
@@ -48,12 +49,12 @@ async function change(partitionKey, rowKey, edit) {
   throw new Notice(503, 'Saving is busy. Please try again in a moment.');
 }
 
-async function limit(key, maximum, minutes) {
+async function limit(key, maximum, minutes, message) {
   await change('limits', key, row => {
     const now = Date.now();
     if (!row || now >= row.until) return { count: 1, until: now + minutes * 60000 };
     if (row.count >= maximum) {
-      throw new Notice(429, `Too many attempts. Try again in ${Math.ceil((row.until - now) / 60000)} min.`);
+      throw new Notice(429, message || `Too many attempts. Try again in ${Math.ceil((row.until - now) / 60000)} min.`);
     }
     return { count: row.count + 1 };
   });
@@ -95,7 +96,8 @@ async function enter(action, { name, password }) {
   return { token: `${id}.${token}`, name: saved.name, completed: saved.completed };
 }
 
-async function account(action, auth, step) {
+async function account(action, auth, body, context) {
+  const { step } = body;
   const match = /^Bearer ([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/.exec(auth || '');
   const expired = new Notice(401, 'Please sign in again. Your saved steps are still here.');
   if (!match) throw expired;
@@ -112,7 +114,25 @@ async function account(action, auth, step) {
     }
     return null;
   });
-  return { name: saved.name, completed: saved.completed };
+  const result = { name: saved.name, completed: saved.completed };
+  if (action === 'coach') {
+    const messages = coachMessages(body);
+    if (!messages) throw new Notice(400, 'Enter a shorter business question or start a new example.');
+    if (!process.env.COURSE_AI_ORIGIN) throw new Notice(503, 'The AI coach is switched off. The lessons are still available.');
+    // Reserve each attempt before inference, including timeouts. Registration cannot reset the shared cap.
+    await limit(`coach-minute-${match[1]}`, 5, 1);
+    await limit(`coach-day-${match[1]}`, 40, 1440, 'Your daily AI limit is reached. You can still use the lessons.');
+    await limit('coach-shared', 300, 31 * 1440, 'This course has used its AI allowance. Continue with the lessons or use ChatGPT.');
+    try {
+      result.answer = await askCoach(messages);
+    } catch (error) {
+      context.error('AI coach request failed', error.name, error.status, error.code);
+      if (error.status === 429) throw new Notice(429, 'The AI service is busy. Try again in a minute.');
+      if (error.status === 400) throw new Notice(400, 'The AI could not answer that request. Try a shorter, fictional business example.');
+      throw new Notice(503, 'No complete AI reply was received. Try again, or continue the lesson without AI.');
+    }
+  }
+  return result;
 }
 
 app.http('course', {
@@ -121,22 +141,23 @@ app.http('course', {
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     try {
       const { action } = request.params;
-      if (!['register', 'login', 'me', 'progress', 'logout'].includes(action)) {
+      if (!['register', 'login', 'me', 'progress', 'logout', 'coach'].includes(action)) {
         throw new Notice(404, 'Unknown request.');
       }
+      const maxBytes = action === 'coach' ? 6000 : 2048;
       if (!request.headers.get('content-type')?.startsWith('application/json') ||
-          Number(request.headers.get('content-length')) > 2048) {
+          Number(request.headers.get('content-length')) > maxBytes) {
         throw new Notice(400, 'Invalid request.');
       }
       const text = await request.text();
       let body;
       try { body = JSON.parse(text); } catch { throw new Notice(400, 'Invalid request.'); }
-      if (!body || typeof body !== 'object' || text.length > 2048) throw new Notice(400, 'Invalid request.');
+      if (!body || typeof body !== 'object' || Buffer.byteLength(text) > maxBytes) throw new Notice(400, 'Invalid request.');
       ready ??= table.createTable().catch(error => { ready = undefined; throw error; });
       await ready;
       const jsonBody = ['login', 'register'].includes(action)
         ? await enter(action, body)
-        : await account(action, request.headers.get('authorization'), body.step);
+        : await account(action, request.headers.get('authorization'), body, context);
       return { status: 200, headers, jsonBody };
     } catch (error) {
       if (error instanceof Notice) return { status: error.status, headers, jsonBody: { error: error.message } };

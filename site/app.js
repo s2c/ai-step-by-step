@@ -12,6 +12,7 @@ let notes = {};
 let pending = false;
 let view = 0;
 let reading;
+let coachSession;
 
 const paths = {
   right: 'M4 12h16m-7-7 7 7-7 7',
@@ -82,7 +83,8 @@ async function request(action, body = {}) {
     throw error;
   }
   if (!Number.isInteger(data.completed) || data.completed < 0 || data.completed > total ||
-      !/^[a-zA-Z0-9_]{3,24}$/.test(data.name) || (['register', 'login'].includes(action) && !data.token)) {
+      !/^[a-zA-Z0-9_]{3,24}$/.test(data.name) || (['register', 'login'].includes(action) && !data.token) ||
+      (action === 'coach' && (typeof data.answer !== 'string' || !data.answer.trim()))) {
     throw new Error('Could not confirm your progress. Please try again.');
   }
   return data;
@@ -130,6 +132,102 @@ function popup(title, content) {
   modal.scrollTop = 0;
 }
 
+function caseCheck(lesson) {
+  const checks = {
+    1: `${rupees(runTotal)} total − ${rupees(invoices[0].amount)} held once = ${rupees(runTotal - invoices[0].amount)} for review.`,
+    5: `A: 20 × ₹1,800 + ₹2,000 = ${rupees(20 * 1800 + 2000)}. B: 20 × ₹1,850 = ${rupees(20 * 1850)}. Only A delivers within a week.`,
+    12: `On time: ₹40,000 + ₹25,000 − ₹60,000 = ${rupees(40000 + 25000 - 60000)} left. Late: ₹60,000 due − ₹40,000 available = ${rupees(60000 - 40000)} short.`
+  };
+  return checks[lesson] ? `<details class="case-check" ${learner.completed > (lesson - 1) * stepsPerLesson ? 'open' : ''}>
+    <summary>${icon('calc')} Check the original case</summary><p>${checks[lesson]}</p>
+    <small>Calculated by the course, not AI. If you changed the figures, recalculate them separately.</small></details>` : '';
+}
+
+function openCoach(lesson, draft) {
+  if (!coachSession || coachSession.lesson !== lesson || (draft && draft !== coachSession.previous?.question)) {
+    coachSession = { lesson, input: draft || '' };
+  }
+  const session = coachSession;
+  const example = lesson === 1 ? 'What evidence should I ask the supplier for?' : 'How could I make this request clearer?';
+  popup('AI coach', `
+    <p class="coach-topic">${icon('star')} Live · GPT-5.5 · Azure OpenAI</p>
+    <p class="coach-context">${lessons[lesson - 1].name}</p>
+    <div id="exchange" hidden>
+      <div class="my-question"></div>
+      <div class="coach-answer"><strong>AI reply</strong><p id="answer" aria-live="polite"></p>${copyButton('Copy reply')}</div>
+      ${caseCheck(lesson)}
+      <button id="fresh">Start a new question</button>
+    </div>
+    <label for="ask-text" id="ask-label">Ask in your own words</label>
+    <textarea id="ask-text" maxlength="1200" rows="4"></textarea>
+    <small>Use made-up details. Your message and the last exchange go to Azure OpenAI. The coach can be wrong. It can’t browse, send or schedule.</small>
+    <p id="coach-error" role="alert"></p>
+    <button id="ask" class="primary wide"></button>`);
+  const input = $('#ask-text');
+  const submit = $('#ask');
+  const error = $('#coach-error');
+  const exchange = $('#exchange');
+  const copy = $('#exchange .copy');
+  $('#done').textContent = 'Back to course';
+  wireCopy(exchange);
+  function render() {
+    if (!modal.open || !input.isConnected) return;
+    const previous = session.previous;
+    exchange.hidden = !previous;
+    if (previous) {
+      $('#exchange .my-question').textContent = previous.question;
+      $('#answer').textContent = previous.answer;
+      copy.innerHTML = `${icon('copy')} Copy reply`;
+      copy.nextElementSibling.textContent = '';
+    }
+    $('#ask-label').textContent = previous ? 'Ask a follow-up' : 'Ask in your own words';
+    input.placeholder = previous ? 'What would you change or check?' : example;
+    input.value = session.input;
+    input.readOnly = !!session.busy;
+    submit.disabled = $('#fresh').disabled = !!session.busy;
+    submit.textContent = session.busy ? 'Thinking…' : previous ? 'Ask a follow-up' : 'Ask AI';
+    error.textContent = session.error || '';
+  }
+  input.oninput = () => { session.input = input.value; };
+  $('#fresh').onclick = () => {
+    session.previous = undefined;
+    session.input = '';
+    session.error = '';
+    render();
+    input.focus();
+  };
+  submit.onclick = async () => {
+    const question = input.value.trim();
+    if (!question) {
+      error.textContent = 'Type your question, or tap the microphone on your keyboard and speak.';
+      return input.focus();
+    }
+    if (session.busy) return;
+    session.busy = true;
+    session.error = '';
+    render();
+    try {
+      const reply = await request('coach', { lesson, question, previous: session.previous });
+      session.previous = { question, answer: reply.answer };
+      session.input = '';
+    } catch (failure) {
+      if (failure.status === 401 && session === coachSession) return signOut(failure.message);
+      session.error = failure.message;
+    } finally {
+      session.busy = false;
+      session.render();
+    }
+  };
+  session.render = () => {
+    render();
+    if (modal.open && input.isConnected) {
+      if (session.error) error.scrollIntoView({ block: 'nearest' });
+      else $('#answer').scrollIntoView({ block: 'center' });
+    }
+  };
+  render();
+}
+
 function help() {
   popup('How to use this course', `${learner
     ? `<p>Tap the green button to continue. Do one small task at a time. A hint means you can try again. There is no timer or mark.</p>
@@ -138,14 +236,16 @@ function help() {
     : `<p><b>First visit:</b> choose a username and a new password of at least 6 characters. It can be just 6 digits. Tap <b>Create account</b>.</p>
        <p><b>Returning:</b> tap <b>Sign in</b> and use the same details on your phone or computer. If you see a lesson list, you are already signed in.</p>
        <p>Keep your details safe. There is no email or password reset. Never reuse your banking password.</p>`}
-    <p>Start with a practice chat. From lesson 2, you’ll use ChatGPT and later Google Alerts. These use their own accounts. A scheduled task needs an account with scheduling available.</p>
+    <p>Tap <b>AI coach</b> for a hint or ask a question in your own words. Try <b>Improve my prompt</b> to get feedback. A follow-up uses the last question and reply, not your full history.</p>
+    <p>ChatGPT and Google Alerts use their own accounts. Live web research and scheduling happen there, not in the coach.</p>
     <p>Tap <b>Copy message</b>, open the named tool, touch and hold its message box, then tap <b>Paste</b>. Return here with your browser tabs or recent apps.</p>
-    <p>Use fictional examples. Your working text stays on this page unless you copy it elsewhere. The course saves completed steps, not your notes or external tool activity.</p>`);
+    <p>Use fictional examples. Only questions you submit to the coach and the last exchange go to Azure OpenAI with the lesson topic. Your progress is separate from your practice text.</p>`);
 }
 
 $('#privacy').onclick = () => popup('Your privacy', `
   <p>Choose a nickname, not an email, PAN or client name. The course stores your username, a salted password hash, sign-in records and completed step count in Azure in India.</p>
-  <p>Practice text and working notes are not sent to our server. Only the step number is sent when you finish a task. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
+  <p>Saving progress sends the step number, not your working notes. If you ask the AI coach, the server forwards your question, lesson context and last exchange to Azure OpenAI. Global processing may occur outside India. The course does not store conversations in the progress database.</p>
+  <p>Only use made-up examples. A reply may be wrong. This browser remembers your sign-in and text size. Sign out on shared devices.</p>
   <p>GitHub Pages and Azure may process connection information. Your phone’s voice features and external sites such as ChatGPT have their own privacy settings. Never practise with confidential information.</p>`);
 
 $('#sources').onclick = () => popup('Course notes & sources', `
@@ -189,6 +289,7 @@ function signOut(message = '') {
   token = null;
   learner = null;
   notes = {};
+  coachSession = undefined;
   setPref('access', null);
   history.replaceState(null, '');
   auth(false, message);
@@ -281,7 +382,7 @@ function home() {
     <div class="row progress-title"><h2>Your progress</h2><strong>${n} of 12 lessons</strong></div>
     <progress aria-label="Course progress" max="${total}" value="${count}"></progress>
     <div class="row status-line"><span>${icon('tick')} ${count} of ${total} steps saved</span>
-      <button id="guide">${icon('book')} Prompt book</button></div>
+      <button id="coach">${icon('star')} AI coach</button><button id="guide">${icon('book')} Prompt book</button></div>
     <div class="modules">${parts.map((part, p) => `<section><h3>${part}</h3><div class="paper module">
       ${lessons.slice(p * 3, p * 3 + 3).map((lesson, i) => {
         const j = p * 3 + i;
@@ -292,6 +393,7 @@ function home() {
       }).join('')}</div></section>`).join('')}</div>
   </section>`);
   $('#resume').onclick = finished ? guide : () => openStep(learner.completed);
+  $('#coach').onclick = () => openCoach(Math.min(n + 1, lessons.length));
   $('#guide').onclick = guide;
   document.querySelectorAll('[data-lesson]').forEach(btn => {
     const i = Number(btn.dataset.lesson);
@@ -314,7 +416,7 @@ function wireCopy(container) {
       try {
         await navigator.clipboard.writeText(text);
         button.innerHTML = `${icon('tick')} Copied`;
-        button.nextElementSibling.textContent = 'Touch and hold the message box in your chat, then tap Paste.';
+        button.nextElementSibling.textContent = 'Touch and hold where you want the text, then tap Paste.';
       } catch {
         button.nextElementSibling.textContent = 'Copy is unavailable. Type the message or use your keyboard microphone instead.';
       }
@@ -353,7 +455,7 @@ const observations = {
   trial: ['What would you do on Monday?', 'Name one first action'],
   compare: ['How much does A cost with delivery?', 'Enter the total in rupees'],
   opening: ['Your preferred opening line', 'Use fictional details'],
-  guess: ['What did ChatGPT actually say?', 'Weekday or Not stated'],
+  guess: ['What did the assistant actually say?', 'Weekday or Not stated'],
   research: ['What did you find?', 'Headline or “No verified update”'],
   source: ['Public notice title or link', 'Paste or type what you opened'],
   briefAction: ['What should a client do next?', 'One action or “Not stated”'],
@@ -386,7 +488,7 @@ function manualBrief(mode) {
     alerts, setup ? 'manual' : 'frequency');
 }
 
-function exercise(s) {
+function exercise(s, lessonNumber) {
   if (s.kind === 'ledger' || s.kind === 'matching') {
     const review = s.kind === 'ledger';
     return `<div class="caseboard">
@@ -405,23 +507,28 @@ function exercise(s) {
     const [tool, url] = s.tool;
     const observation = observations[s.help];
     const coach = coaching[s.help];
-    return `<div class="tag">${icon('open')} Real task · ${tool}</div>
+    const inCourse = [3, 4, 5, 6, 7, 10, 12].includes(lessonNumber);
+    return `<div class="tag">${icon('open')} ${inCourse ? 'Real task · AI coach or ChatGPT' : `Real task · ${tool}`}</div>
       ${coach ? `<label for="instruction">${coach[0]}</label><small>${coach[1]}</small>
         <textarea id="instruction" rows="2" maxlength="350" placeholder="Type or dictate your instruction"></textarea>` : ''}
-      ${s.prompt ? `<div class="sample"><label for="live-text">${s.tool === alerts ? 'Topic to follow' : 'Your message · Edit before copying'}</label>
-        <textarea id="live-text" rows="4" maxlength="1800"></textarea>${copyButton()}</div>` : ''}
+      ${s.prompt ? `<div class="sample"><label for="live-text">${s.tool === alerts ? 'Topic to follow' : 'Your message · Edit as you like'}</label>
+        <textarea id="live-text" rows="4" maxlength="1200"></textarea>${copyButton()}</div>` : ''}
+      ${inCourse ? `<button class="primary wide" id="run-here">${icon('star')} Try my message here</button>
+        <p class="example">${s.instructions.at(-1)}</p><details><summary>Use ChatGPT instead</summary>` : ''}
       <a class="launch" href="${url}" target="_blank" rel="noopener noreferrer">Open ${tool} ${icon('open')}</a>
       <ol class="instructions">${s.instructions.map(item => `<li>${item}</li>`).join('')}</ol>
+      ${inCourse ? '</details>' : ''}
       ${toolHelp(s.help)}
-      <div class="return"><strong>Back in the course</strong>
+      <div class="return"><strong>${inCourse ? 'Your turn' : 'Back in the course'}</strong>
       ${observation ? `<label for="observed">${observation[0]}</label><input id="observed" autocomplete="off" maxlength="350" placeholder="${observation[1]}">` : ''}
-      <small>Confirm what you did. The course cannot see your ${tool} activity.</small>
+      <small>${inCourse ? 'Check the answer yourself before continuing.' : `Confirm what you did. The course cannot see your ${tool} activity.`}</small>
       <button class="primary wide" id="tried">${s.confirm} ${icon('tick')}</button></div>`;
   }
   if (s.kind === 'write') {
     return `<label for="entry-text">${s.label}</label><input id="entry-text" maxlength="180" placeholder="Type or use your keyboard mic" autocomplete="off">
       <small class="example">For example: ${s.example}</small>
-      <div class="sample"><strong>Your working draft</strong><p id="built">Your words will appear here.</p>${copyButton()}</div>
+      <div class="sample"><strong>Your working draft</strong><p id="built">Your words will appear here.</p>${copyButton()}
+        <button class="secondary wide" id="improve" hidden>${icon('star')} Improve my prompt</button></div>
       <button id="check" class="primary wide">Use my draft ${icon('right')}</button>`;
   }
   if (s.kind === 'repair') {
@@ -468,13 +575,15 @@ function listen() {
 function openStep(index) {
   if (index >= total || index > learner.completed) return home();
   if (history.state?.home) history.pushState({ lesson: true }, '');
-  const lesson = lessons[Math.floor(index / 4)];
+  const lessonNumber = Math.floor(index / stepsPerLesson) + 1;
+  const lesson = lessons[lessonNumber - 1];
   const pos = index % 4;
   const original = lesson.steps[pos];
   const s = notes.manualBrief && ['schedule', 'manage'].includes(original.help) ? manualBrief(original.help) : original;
   const review = index < learner.completed;
   page(`<div class="study wrap">
     <div class="row top"><button id="back">${icon('left')} Lessons</button>
+    <button id="coach">${icon('star')} AI coach</button>
     ${'speechSynthesis' in window ? `<button id="listen">${icon('sound')} Listen</button>` : ''}</div>
     <small role="status" id="audio-note"></small>
     <div class="row step-cap"><span>${review ? 'Review' : 'Lesson'} ${Math.floor(index / 4) + 1} of 12</span><span>Step ${pos + 1} of 4</span></div>
@@ -482,7 +591,7 @@ function openStep(index) {
     <section class="paper task">
       <p class="topic">${icon(lesson.icon)} ${lesson.name}</p>
       <h1>${s.title}</h1>
-      <div class="question"><p>${s.intro}</p><div id="exercise">${exercise(s)}</div></div>
+      <div class="question"><p>${s.intro}</p><div id="exercise">${exercise(s, lessonNumber)}</div></div>
       <div id="feedback" role="status"></div>
       <div id="save" aria-live="polite"></div>
       <div id="next"></div>
@@ -492,6 +601,10 @@ function openStep(index) {
   const screen = view;
   let solved = false;
   $('#back').onclick = home;
+  $('#coach').onclick = () => openCoach(lessonNumber);
+  if ($('#improve')) $('#improve').onclick = () => openCoach(lessonNumber,
+    `Help me improve this business prompt. Give one specific suggestion, then show a better version without adding facts:\n${$('#built').textContent}`);
+  if ($('#run-here')) $('#run-here').onclick = () => openCoach(lessonNumber, $('#live-text').value.trim());
   if ($('#listen')) $('#listen').onclick = listen;
   if ($('#previous')) $('#previous').onclick = () => openStep(index - 1);
   const reveal = node => {
@@ -506,10 +619,18 @@ function openStep(index) {
     if (solved) return;
     solved = true;
     stopReading();
-    $('#exercise').querySelectorAll('button:not(.copy),input').forEach(el => { el.disabled = true; });
+    $('#exercise').querySelectorAll('button:not(.copy, #improve, #run-here),input').forEach(el => { el.disabled = true; });
     $('#exercise').querySelectorAll('textarea').forEach(el => { el.readOnly = true; });
     $('#feedback').innerHTML = `<div class="good"><strong>${icon('tick')} ${s.kind === 'repair' || s.kind === 'trim' || s.kind === 'ledger' ? 'What the AI missed' : 'Step complete'}</strong><p></p></div>`;
     $('#feedback .good p').textContent = feedback;
+    if (index === 0 || index === 3) {
+      const ask = document.createElement('button');
+      ask.className = 'secondary wide coach-invite';
+      ask.innerHTML = `${icon('star')} ${index === 0 ? 'Discuss this case with AI' : 'Get feedback on my draft'}`;
+      ask.onclick = () => openCoach(lessonNumber, index === 0 ? undefined :
+        `Review this supplier message. Does it make any assumptions? Suggest one change and a revised draft:\n${$('#result').textContent}`);
+      $('#feedback .good').append(ask);
+    }
     await save();
   }
   async function save() {
@@ -633,6 +754,7 @@ function openStep(index) {
       const value = field.value.trim();
       $('#built').textContent = value ? s.compose(value, notes) : 'Your words will appear here.';
       $('.copy').hidden = !value;
+      $('#improve').hidden = !value;
       $('.copy').innerHTML = `${icon('copy')} Copy message`;
       $('.copy').nextElementSibling.textContent = '';
       $('#feedback').replaceChildren();
@@ -668,6 +790,7 @@ function openStep(index) {
       const base = typeof s.prompt === 'function' ? s.prompt(notes) : s.prompt;
       const update = () => {
         $('.copy').disabled = !draft.value.trim() || !!(instruction && !instruction.value.trim());
+        if ($('#run-here')) $('#run-here').disabled = $('.copy').disabled;
         $('.copy').innerHTML = `${icon('copy')} Copy message`;
         $('.copy').nextElementSibling.textContent = '';
         draft.style.height = 'auto';

@@ -4,13 +4,18 @@
 
 Twelve lessons contain four steps each. The first case opens immediately after registration: review a fictional ₹56,000 payment run, refine a duplicate check, correct an accusation and prepare a supplier enquiry. Learners write their own instructions, generate business ideas, compare quotes, check a spreadsheet range, repair invented claims and model a late payment. Each lesson ends with an editable business prompt.
 
-Practice cases and calculators run locally. Real tasks open ChatGPT, Google Alerts or an official source. Learners sign in to external services themselves, try prompts, bring observations back, and confirm completion. The course cannot inspect accounts, run a schedule, or verify external activity. Lesson 11 uses ChatGPT Scheduled or Gemini Tasks where supported. Instructions include reviewing and stopping the schedule. The external services may have account or usage limits.
+Practice cases and calculators run locally. **AI coach** opens a live GPT-5.5 conversation in the course. After reviewing the first payment run, try “What evidence should I request?” and then “Turn that into a two-line supplier email.” **Improve my prompt** gives feedback on the learner’s own wording. Nothing is sent to the model until the learner asks.
+
+The coach does not browse, send emails or schedule jobs. Real tasks open ChatGPT, Google Alerts or an official source. Learners sign in to external services themselves and confirm completion. Lesson 11 uses ChatGPT Scheduled or Gemini Tasks where supported.
 
 ## How it works
 
 - `docs/index.html` is the GitHub Pages entry point. It sends the browser to the dedicated Azure site before sign-in.
 - `site/` contains the complete front end. Edit `course.js` for lessons, prompts and examples. The step order defines progress; keep it stable for returning learners. Working text is held in memory only. After a reload, exercises offer example prompts instead of recovering the previous draft.
-- `api/` is a Node.js 24 Azure Functions v4 app using the platform-provided `AzureWebJobsStorage` setting. It stores a salted scrypt verifier, expiring session hashes, rate limits and the last completed step in an Azure table. Answers and practice text are not uploaded. A session lasts up to 90 days; signing out revokes it.
+- `api/` is a Node.js 24 Azure Functions v4 app using the platform-provided `AzureWebJobsStorage` setting. It stores a salted scrypt verifier, expiring session hashes, rate limits and the last completed step in an Azure table. A session lasts up to 90 days; signing out revokes it.
+- The authenticated `coach` endpoint sends the question, lesson context and at most the previous question and answer to Azure OpenAI, with `store: false`. It does not send login details or persist the conversation to the course database. Global processing can occur outside India. Use fictional details only.
+- For development, `COURSE_AI_ORIGIN` is the HTTPS origin of the Azure OpenAI account, with no trailing slash. The function’s system-assigned managed identity needs `Cognitive Services OpenAI User` on that account. The deployment is `business-coach` (GPT-5.5, Global Standard). No API key is used. Remove the setting to turn inference off without disabling the course.
+- The course reserves each inference attempt before sending it: 5/minute and 40/day per learner, 300 per 31-day window across all learners. These fixed windows start on first use. Failed calls can count. The API limits each model request to 6,400 bytes of serialised messages and 360 completion tokens. These are usage limits, not a subscription-wide dollar budget.
 - Hosting is pay-per-use. The storage website serves static files only. The API and private `CourseAccounts` table are separate from those files. Publishing to GitHub does **not** update Azure.
 
 ## Local preview
